@@ -33,7 +33,7 @@ bench:
 
 # Install in dev mode
 install:
-	uv pip install -e ".[dev]"
+	uv sync --reinstall-package d3x
 
 # Install and setup pre-commit hooks
 dev: install

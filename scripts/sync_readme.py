@@ -45,11 +45,11 @@ def generate_features() -> str:
 def generate_install() -> str:
     """Generate installation instructions."""
     return """```bash
-# Install with uv (recommended): builds the C++ core and installs dev tools
-uv sync --extra dev
+# Install with uv (recommended): builds the C++ core and installs the dev tools
+uv sync
 
-# Alternative (pip)
-pip install -e ".[dev]"
+# Alternative (pip >= 25.1)
+pip install -e . --group dev
 
 # Run the visualization examples
 uv run python examples/solar_system.py

@@ -131,7 +131,7 @@ dependencies = [
     { name = "pyglm" },
 ]
 
-[package.optional-dependencies]
+[package.dev-dependencies]
 dev = [
     { name = "matplotlib" },
     { name = "pre-commit" },
@@ -146,19 +146,22 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "glfw", specifier = ">=2.10.0" },
-    { name = "matplotlib", marker = "extra == 'dev'", specifier = ">=3.9" },
     { name = "moderngl", specifier = ">=5.12.0" },
     { name = "numpy", specifier = ">=2.0" },
-    { name = "pre-commit", marker = "extra == 'dev'", specifier = ">=4.0" },
-    { name = "pybind11-stubgen", marker = "extra == 'dev'", specifier = ">=2.5" },
     { name = "pyglm", specifier = ">=2.7" },
-    { name = "pytest", marker = "extra == 'dev'", specifier = ">=9.0.2" },
-    { name = "pytest-bdd", marker = "extra == 'dev'", specifier = ">=8.0" },
-    { name = "pytest-rich", marker = "extra == 'dev'", specifier = ">=0.2.0" },
-    { name = "pytest-sugar", marker = "extra == 'dev'", specifier = ">=1.1.1" },
-    { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.8" },
 ]
-provides-extras = ["dev"]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "matplotlib", specifier = ">=3.9" },
+    { name = "pre-commit", specifier = ">=4.0" },
+    { name = "pybind11-stubgen", specifier = ">=2.5" },
+    { name = "pytest", specifier = ">=9.0.2" },
+    { name = "pytest-bdd", specifier = ">=8.0" },
+    { name = "pytest-rich", specifier = ">=0.2.0" },
+    { name = "pytest-sugar", specifier = ">=1.1.1" },
+    { name = "ruff", specifier = ">=0.8" },
+]
 
 [[package]]
 name = "distlib"

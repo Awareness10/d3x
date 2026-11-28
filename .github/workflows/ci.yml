@@ -32,8 +32,8 @@ jobs:
       - name: Install system dependencies
         run: sudo apt-get update && sudo apt-get install -y cmake build-essential
 
-      - name: Install project in dev mode
-        run: uv pip install --system -e ".[dev]"
+      - name: Install project and dev tools
+        run: uv sync --python ${{ matrix.python-version }}
 
       - name: Lint
         run: uv run ruff check src tests examples scripts
