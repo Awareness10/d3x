@@ -365,6 +365,7 @@ make install    # build the C++ core and dev tools (uv run also rebuilds after c
 make test       # Python unit + BDD tests        make test-cpp   # C++ doctest suite
 make check      # ruff lint + format (CI)        make bench      # speed and accuracy
 uv run python scripts/screenshot.py              # regenerate the README screenshots
+scripts/gui/session.sh start                     # drive the real window headlessly (see AGENTS.md)
 uv run python scripts/sync_readme.py             # regenerate the marked README sections
 ```
 
@@ -378,7 +379,7 @@ uv run python scripts/sync_readme.py             # regenerate the marked README 
 | `tests/python/test_orbits_helpers.py` | 5 | d3x.orbits setup helpers. |
 | `tests/python/test_readme.py` | 6 | README drift: generated sections, code snippets, links, documented keys and commands. |
 | `tests/python/test_sandbox.py` | 24 | Sandbox behaviour (SimController edits, collisions, pacing) and the Solar System data. |
-| `tests/python/test_viz.py` | 14 | Visualization pieces that run without a window (headless EGL context; skipped without GL). |
+| `tests/python/test_viz.py` | 15 | Visualization pieces that run without a window (headless EGL context; skipped without GL). |
 | `tests/python/test_world_state.py` | 18 | World bookkeeping: cached accelerations, multi-step calls, frames, softening, validation. |
 | `tests/features/*.feature` (pytest-bdd) | 25 | Behaviour specs in Gherkin |
 | `tests/cpp/` (doctest) | 12 | The C++ core without Python |

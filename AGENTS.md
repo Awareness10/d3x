@@ -33,6 +33,14 @@ python scripts/sync_readme.py --check   # README generated sections up to date (
 - To *see* a UI change, render it headlessly with the real code and look at the image:
   `d3x.viz.OffscreenViewer(world, ...)`, `advance()`, `render()`, `save("x.png")` (see
   `scripts/screenshot.py`, which also regenerates the README screenshots).
+- To test the *real window* (GLFW, real mouse/keyboard events): `scripts/gui/session.sh
+  start` runs the sandbox in a headless sway with persistent virtual input (no effect on the
+  user's desktop); `source scripts/gui/drive.sh` gives `click X Y`, `drag`, `scroll`,
+  `key NAME`, `shot NAME` (grim screenshot to view), `alive`; `session.sh stop` cleans up.
+  Do not use wtype with GLFW apps: its private keymap makes GLFW see wrong keys (e.g. Esc).
+  Live testing found bugs offscreen tests cannot (lost first click, drag deselecting,
+  glyph bleeding at fractional positions): use it after changing input or text rendering.
+- Never `pkill -f` a pattern that also appears in your own command line: it kills your shell.
 - The README is tested: `tests/python/test_readme.py` runs its Python snippets, checks local
   links, anchors, documented keys and example commands. After changing behaviour, an example
   flag, a key or the test files, run `uv run python scripts/sync_readme.py` and the tests.
