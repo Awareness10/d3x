@@ -10,8 +10,8 @@ Usage:
 """
 
 import re
-import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 from api_gen import generate_api, generate_constants
@@ -45,49 +45,32 @@ def generate_features() -> str:
 def generate_install() -> str:
     """Generate installation instructions."""
     return """```bash
-# Install with uv (recommended)
-uv sync --dev
+# Install with uv (recommended): builds the C++ core and installs dev tools
+uv sync --extra dev
 
-# Alternative legacy install (pip)
+# Alternative (pip)
 pip install -e ".[dev]"
 
-# Run visualization example
-uv run python examples/earth_moon.py
+# Run the visualization examples
+uv run python examples/solar_system.py
+uv run python examples/earth_moon.py --integrator leapfrog
 ```"""
 
 
 def generate_integrators() -> str:
     """Generate integrators comparison table."""
-    return """| Integrator | Type | Best For |
-|------------|------|----------|
-| `step_rk4(world, dt)` | Fixed-step | General purpose, smooth trajectories |
-| `step_dopri54(world, dt, tol)` | Adaptive | Variable dynamics, close encounters |
-| `step_leapfrog(world, dt)` | Symplectic | Long-term stability, energy conservation |"""
+    return """| Integrator | Type | Gravity evals / step | Best for |
+|------------|------|----------------------|----------|
+| `integrate(world, duration, tol)` | Adaptive DOPRI 5(4), FSAL | 6 | Default choice: accuracy to `tol`, close encounters |
+| `step_dopri54(world, dt, tol)` | One adaptive step attempt | 7 | Custom stepping loops |
+| `step_rk4(world, dt, steps)` | Fixed-step 4th order | 4 | Smooth orbits, fixed output cadence |
+| `step_leapfrog(world, dt, steps)` | Symplectic, 2nd order | 1 | Long runs where bounded energy error matters |"""
 
 
 def generate_dependencies() -> str:
-    """Generate top-level dependencies from pip."""
-
-    cmd = ["uv", "pip", "list", "--format=freeze"]
-
-    result = subprocess.run(
-        cmd,
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-
-    deps = result.stdout.strip().split("\n")
-
-    def remove_version(x: str) -> str:
-        return x.split("==")[0]
-
-    lines = []
-    for line in deps:
-        package_name = remove_version(line)
-        lines.append(f"* {package_name}")
-
-    return "\n".join(lines)
+    """Runtime dependencies as declared in pyproject.toml (not whatever is installed)."""
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
+    return "\n".join(f"* `{dep}`" for dep in project["dependencies"])
 
 
 # Registry of binding generators

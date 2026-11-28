@@ -1,7 +1,11 @@
 """Arcball orbit camera for 3D visualization."""
 
-import glm
 import numpy as np
+
+try:  # PyGLM >= 2.8; plain `import glm` is deprecated there
+    from pyglm import glm
+except ImportError:  # older PyGLM
+    import glm
 
 
 class Camera:

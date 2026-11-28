@@ -45,8 +45,12 @@ def test_constants():
     """Test that physical constants are exposed correctly."""
     assert d3x.constants.G == pytest.approx(6.67430e-11)
     assert d3x.constants.AU == pytest.approx(1.495978707e11)
-    assert d3x.constants.M_SUN == pytest.approx(1.98892e30)
-    assert d3x.constants.M_EARTH == pytest.approx(5.97217e24)
+    assert d3x.constants.M_SUN == pytest.approx(1.98841e30, rel=1e-5)
+    assert d3x.constants.M_EARTH == pytest.approx(5.97217e24, rel=1e-5)
+    # GM is the precisely known quantity; masses are derived from it
+    assert d3x.constants.MU_SUN == pytest.approx(1.32712440041e20, rel=1e-12)
+    assert d3x.constants.M_SUN * d3x.constants.G == pytest.approx(d3x.constants.MU_SUN)
+    assert d3x.constants.YEAR == 365.25 * d3x.constants.DAY
 
 
 def test_rk4_integration():

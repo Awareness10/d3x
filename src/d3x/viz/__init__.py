@@ -1,20 +1,24 @@
 """D3X visualization module - real-time 3D orbital viewer.
 
 Usage:
-    from d3x import World, step_rk4
+    import d3x
     from d3x.viz import Viewer
 
-    world = World()
-    world.add_body(pos=(0, 0, 0), vel=(0, 0, 0), mass=1.989e30)
-    world.add_body(pos=(1.496e11, 0, 0), vel=(0, 29780, 0), mass=5.972e24)
+    world = d3x.World()
+    world.add_body(pos=(0, 0, 0), vel=(0, 0, 0), mass=d3x.constants.M_SUN)
+    world.add_body(pos=(d3x.constants.AU, 0, 0), vel=(0, 29780, 0), mass=d3x.constants.M_EARTH)
+    world.move_to_center_of_mass()
 
-    viewer = Viewer(world)
-    while viewer.running:
-        step_rk4(world, 3600)
-        viewer.update()
+    with Viewer(world, show_fps=True) as viewer:
+        viewer.print_controls()
+        while viewer.running:
+            if not viewer.paused:
+                d3x.integrate(world, d3x.constants.DAY * viewer.time_scale)
+            viewer.update()
 """
 
 import time
+import warnings
 from typing import TYPE_CHECKING
 
 import glfw
@@ -28,7 +32,32 @@ from .window import Window
 if TYPE_CHECKING:
     from d3x import World
 
-__all__ = ["Viewer"]
+__all__ = ["Viewer", "format_sim_time", "CONTROLS"]
+
+CONTROLS = """Controls:
+  Left drag       Orbit camera
+  Right/Mid drag  Pan (or Ctrl + left drag)
+  Scroll          Zoom
+  Click body      Select & track (1-9 also select, 0/Backspace deselect)
+  [ / ]           Slower / faster simulation (halve / double viewer.time_scale)
+  Space           Pause
+  C               Clear trails
+  G / A           Toggle grid / axes
+  R               Reset view
+  H               Print these controls
+  Esc             Exit"""
+
+TIME_SCALE_LIMITS = (1.0 / 64.0, 1024.0)
+
+
+def format_sim_time(seconds: float) -> str:
+    """Human-readable simulation time: '5.0 h', '12.3 days', '4.20 years'."""
+    days = seconds / 86400.0
+    if abs(days) < 2:
+        return f"{seconds / 3600.0:.1f} h"
+    if abs(days) < 2 * 365.25:
+        return f"{days:.1f} days"
+    return f"{days / 365.25:.2f} years"
 
 
 class Viewer:
@@ -41,7 +70,7 @@ class Viewer:
         title: Window title
         trail_length: Number of position samples to keep for trails
         auto_scale: Automatically scale view to fit simulation
-        show_fps: Display FPS and sim time in window title
+        show_fps: Display FPS and simulation time in the window title
     """
 
     def __init__(
@@ -61,6 +90,7 @@ class Viewer:
         self._base_title = title
         self._show_fps = show_fps
         self._selected_body: int | None = None  # Currently selected/tracked body
+        self._time_scale = 1.0
 
         # Create window
         self.window = Window(width, height, title)
@@ -69,12 +99,16 @@ class Viewer:
         self.camera.aspect = width / height
         self.window.camera = self.camera
 
+        # GPU buffers are sized once; leave room for the bodies the world already has.
+        self._max_bodies = max(64, world.count)
+        self._warned_capacity = False
+
         # Create renderer
-        self.renderer = Renderer(self.window.ctx, max_bodies=64)
+        self.renderer = Renderer(self.window.ctx, max_bodies=self._max_bodies)
         self.window.on_resize(self._on_resize)
 
         # Create trail buffer
-        self.trail_buffer = TrailBuffer(max_bodies=64, trail_length=trail_length)
+        self.trail_buffer = TrailBuffer(max_bodies=self._max_bodies, trail_length=trail_length)
 
         # Register callbacks
         self.window.on_key(self._on_key)
@@ -174,6 +208,12 @@ class Viewer:
             self._paused = not self._paused
         elif key == glfw.KEY_C:
             self.trail_buffer.clear()
+        elif key in (glfw.KEY_RIGHT_BRACKET, glfw.KEY_EQUAL, glfw.KEY_KP_ADD):
+            self.time_scale *= 2.0
+        elif key in (glfw.KEY_LEFT_BRACKET, glfw.KEY_MINUS, glfw.KEY_KP_SUBTRACT):
+            self.time_scale /= 2.0
+        elif key == glfw.KEY_H:
+            self.print_controls()
         # Select body 1-9
         elif glfw.KEY_1 <= key <= glfw.KEY_9:
             body_idx = key - glfw.KEY_1
@@ -218,6 +258,25 @@ class Viewer:
         self._paused = value
 
     @property
+    def time_scale(self) -> float:
+        """Speed multiplier the user controls with [ and ] (1.0 at start).
+
+        The viewer does not step the simulation; multiply your per-frame simulated time by
+        this, e.g. ``d3x.integrate(world, seconds_per_frame * viewer.time_scale)``.
+        """
+        return self._time_scale
+
+    @time_scale.setter
+    def time_scale(self, value: float) -> None:
+        lo, hi = TIME_SCALE_LIMITS
+        self._time_scale = min(max(float(value), lo), hi)
+
+    @staticmethod
+    def print_controls() -> None:
+        """Print the keyboard and mouse controls."""
+        print(CONTROLS)
+
+    @property
     def fps(self) -> float:
         """Current frames per second."""
         return self._fps
@@ -252,7 +311,14 @@ class Viewer:
         self.camera.update()
 
         # 4. Prepare & Update GPU Buffers
-        n = self.world.count
+        n = min(self.world.count, self._max_bodies)
+        if self.world.count > self._max_bodies and not self._warned_capacity:
+            warnings.warn(
+                f"Viewer was created for {self._max_bodies} bodies; drawing only the first "
+                f"{self._max_bodies} of {self.world.count}. Create the Viewer after adding bodies.",
+                stacklevel=2,
+            )
+            self._warned_capacity = True
         if n > 0:
             positions = np.column_stack(
                 [
@@ -282,9 +348,13 @@ class Viewer:
             self._fps = self._frame_count / dt
             self._frame_count = 0
             self._last_time = now
-
-        # TODO
-        # if self._show_fps:
+            if self._show_fps:
+                speed = f"  |  speed x{self._time_scale:g}" if self._time_scale != 1.0 else ""
+                self.window.set_title(
+                    f"{self._base_title}  |  {self._fps:.0f} fps  |  "
+                    f"t = {format_sim_time(self.world.time)}{speed}"
+                    + ("  (paused)" if self._paused else "")
+                )
 
         # 7. Finalize frame
         self.window.swap_buffers()

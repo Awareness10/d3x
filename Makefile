@@ -1,4 +1,4 @@
-.PHONY: lint fix fmt check test install dev clean
+.PHONY: lint fix fmt check test test-cpp bench install dev clean
 
 # Lint with ruff
 lint:
@@ -19,7 +19,17 @@ check:
 
 # Run tests
 test:
-	uv run pytest 
+	uv run pytest
+
+# Build and run the C++ doctest suite (no Python needed)
+test-cpp:
+	cmake -S . -B build/cpp -DBUILD_TESTS=ON
+	cmake --build build/cpp --target d3x_tests
+	./build/cpp/d3x_tests
+
+# Speed and accuracy benchmark
+bench:
+	uv run python scripts/bench.py
 
 # Install in dev mode
 install:

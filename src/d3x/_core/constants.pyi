@@ -9,14 +9,17 @@ __all__ = [
     "DAY",
     "G",
     "MU_EARTH",
+    "MU_MARS",
+    "MU_MOON",
     "MU_SUN",
     "M_EARTH",
     "M_MARS",
     "M_MOON",
     "M_SUN",
+    "YEAR",
 ]
 
-AU: float = 149_597_870_700.0
+AU: float = 149597870700.0
 """@unit m"""
 
 DAY: float = 86400.0
@@ -25,20 +28,29 @@ DAY: float = 86400.0
 G: float = 6.6743e-11
 """@unit m³/(kg·s²)"""
 
-MU_EARTH: float = 398_600_542_309_999.94
+MU_EARTH: float = 398600441800000.0
 """@unit m³/s²"""
 
-MU_SUN: float = 1.3274648755999998e20
+MU_MARS: float = 42828370000000.0
 """@unit m³/s²"""
 
-M_EARTH: float = 5.97217e24
+MU_MOON: float = 4902800100000.0
+"""@unit m³/s²"""
+
+MU_SUN: float = 1.32712440041e20
+"""@unit m³/s²"""
+
+M_EARTH: float = 5.972168494074286e24
 """@unit kg"""
 
-M_MARS: float = 6.4171e23
+M_MARS: float = 6.416908140179495e23
 """@unit kg"""
 
-M_MOON: float = 7.342e22
+M_MOON: float = 7.3457892213415645e22
 """@unit kg"""
 
-M_SUN: float = 1.98892e30
+M_SUN: float = 1.9884098713123476e30
 """@unit kg"""
+
+YEAR: float = 31557600.0
+"""@unit s"""

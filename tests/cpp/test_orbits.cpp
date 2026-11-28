@@ -4,6 +4,7 @@
 #include <d3x/gravity.hpp>
 #include <d3x/integrators.hpp>
 #include <cmath>
+#include <stdexcept>
 
 using namespace d3x;
 
@@ -156,4 +157,72 @@ TEST_CASE("Adaptive integrator step control") {
     }
 
     CHECK(total_time >= 100.0);
+}
+
+namespace {
+    // Sun-Earth circular orbit; barycentre at `off`, moving with `drift`.
+    World circular_pair(Vec3 off = {}, Vec3 drift = {}) {
+        World w;
+        const real m1 = constants::M_SUN, m2 = constants::M_EARTH, a = constants::AU;
+        const real v = std::sqrt(constants::G * (m1 + m2) / a);
+        const real f1 = m2 / (m1 + m2), f2 = m1 / (m1 + m2);
+        w.add_body({off.x - f1 * a, off.y, off.z}, {drift.x, drift.y - f1 * v, drift.z}, m1);
+        w.add_body({off.x + f2 * a, off.y, off.z}, {drift.x, drift.y + f2 * v, drift.z}, m2);
+        return w;
+    }
+}
+
+TEST_CASE("integrate lands on time and reuses the last stage (FSAL)") {
+    World w = circular_pair();
+    const real year = 365.25 * constants::DAY;
+    const IntegrationStats s = integrate(w, year, 1e-9);
+    CHECK(w.time == year);
+    CHECK(s.accepted > 0);
+    CHECK(s.accepted < 200);
+    CHECK(s.gravity_evaluations == 1 + 6 * (s.accepted + s.rejected));
+
+    // Back where it started after one sidereal period of the pair
+    const real period = 2.0 * M_PI * std::sqrt(std::pow(constants::AU, 3) /
+                                               (constants::G * (constants::M_SUN + constants::M_EARTH)));
+    World p = circular_pair();
+    integrate(p, period, 1e-10);
+    const real sep_x = p.px[1] - p.px[0], sep_y = p.py[1] - p.py[0];
+    CHECK(std::abs(sep_x - constants::AU) / constants::AU < 1e-7);
+    CHECK(std::abs(sep_y) / constants::AU < 1e-7);
+}
+
+TEST_CASE("DOPRI54 error estimate does not depend on origin or frame velocity") {
+    World a = circular_pair();
+    World b = circular_pair({10 * constants::AU, -3 * constants::AU, 0.0}, {1e3, 5e4, -2e3});
+    const real ea = step_dopri54(a, 36000.0, 1.0).error_estimate;
+    const real eb = step_dopri54(b, 36000.0, 1.0).error_estimate;
+    CHECK(eb == doctest::Approx(ea).epsilon(1e-6));
+}
+
+TEST_CASE("DOPRI54 rejects a NaN step and keeps the state") {
+    World w;
+    w.add_body({0.0, 0.0, 0.0}, {0.0, 0.0, 0.0}, 1e20);
+    w.add_body({0.0, 0.0, 0.0}, {0.0, 0.0, 0.0}, 1e20);
+    const StepResult r = step_dopri54(w, 1.0);
+    CHECK(r.dt_used == 0.0);
+    CHECK(r.dt_next < 1.0);
+    CHECK(w.px[0] == 0.0);
+    CHECK_THROWS_AS(integrate(w, 1.0), std::runtime_error);
+}
+
+TEST_CASE("Leapfrog computes missing accelerations") {
+    World a = circular_pair();
+    World b = circular_pair();
+    compute_gravity(b);
+    step_leapfrog(a, 3600.0, 10);
+    step_leapfrog(b, 3600.0, 10);
+    CHECK(a.px[1] == b.px[1]);
+    CHECK(a.vy[1] == b.vy[1]);
+}
+
+TEST_CASE("add_body validates input") {
+    World w;
+    CHECK_THROWS_AS(w.add_body({0, 0, 0}, {0, 0, 0}, -1.0), std::invalid_argument);
+    CHECK_THROWS_AS(w.add_body({NAN, 0, 0}, {0, 0, 0}, 1.0), std::invalid_argument);
+    CHECK(w.count == 0);
 }

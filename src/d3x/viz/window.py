@@ -80,7 +80,7 @@ class Window:
         # Middle drag or Right drag = pan
         if middle_down or right_down:
             self.camera.pan(dx, dy)
-        # Left = orbit (Shift+Left = pan alternative)
+        # Left = orbit (Ctrl+Left = pan alternative)
         elif left_down:
             if self._ctrl_held:
                 self.camera.pan(dx, dy)
@@ -145,6 +145,9 @@ class Window:
     @should_close.setter
     def should_close(self, value: bool) -> None:
         glfw.set_window_should_close(self.handle, value)
+
+    def set_title(self, title: str) -> None:
+        glfw.set_window_title(self.handle, title)
 
     def poll_events(self) -> None:
         """Process pending events."""

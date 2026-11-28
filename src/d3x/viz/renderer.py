@@ -286,9 +286,10 @@ class Renderer:
             scale: Scale factor for visualization
             selected: Index of selected body (highlighted)
         """
-        n = len(positions)
+        n = min(len(positions), self.max_bodies)  # buffers hold max_bodies entries
         if n == 0:
             return
+        positions, masses = positions[:n], masses[:n]
 
         # Scale positions for visualization
         scaled_pos = (positions * scale).astype(np.float32)
