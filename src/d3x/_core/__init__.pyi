@@ -143,6 +143,10 @@ class World:
         """
         Total gravitational potential energy [J] (softened like the forces)
         """
+    def remove_body(self, index: typing.SupportsInt) -> None:
+        """
+        Remove one body; later bodies shift down one index. Raises IndexError.
+        """
     def reserve(self, n: typing.SupportsInt) -> None:
         """
         Pre-allocate memory for n bodies

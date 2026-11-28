@@ -8,6 +8,7 @@ __all__ = [
     "AU",
     "DAY",
     "G",
+    "KM",
     "MU_EARTH",
     "MU_MARS",
     "MU_MOON",
@@ -27,6 +28,9 @@ DAY: float = 86400.0
 
 G: float = 6.6743e-11
 """@unit m³/(kg·s²)"""
+
+KM: float = 1000.0
+"""@unit m"""
 
 MU_EARTH: float = 398600441800000.0
 """@unit m³/s²"""

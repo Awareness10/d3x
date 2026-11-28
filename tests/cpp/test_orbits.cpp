@@ -226,3 +226,16 @@ TEST_CASE("add_body validates input") {
     CHECK_THROWS_AS(w.add_body({NAN, 0, 0}, {0, 0, 0}, 1.0), std::invalid_argument);
     CHECK(w.count == 0);
 }
+
+TEST_CASE("remove_body shifts later bodies down") {
+    World w;
+    w.add_body({1, 0, 0}, {0, 0, 0}, 1.0);
+    w.add_body({2, 0, 0}, {0, 0, 0}, 2.0);
+    w.add_body({3, 0, 0}, {0, 0, 0}, 3.0);
+    w.remove_body(1);
+    CHECK(w.count == 2);
+    CHECK(w.px[1] == 3.0);
+    CHECK(w.mass[1] == 3.0);
+    CHECK(w.ax.size() == 2);
+    CHECK_THROWS_AS(w.remove_body(2), std::out_of_range);
+}

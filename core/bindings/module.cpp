@@ -53,6 +53,7 @@ PYBIND11_MODULE(_core, m) {
     constants.attr("AU") = d3x::constants::AU;
     constants.attr("DAY") = d3x::constants::DAY;
     constants.attr("YEAR") = d3x::constants::YEAR;
+    constants.attr("KM") = d3x::constants::KM;
     constants.attr("M_SUN") = d3x::constants::M_SUN;
     constants.attr("M_EARTH") = d3x::constants::M_EARTH;
     constants.attr("M_MOON") = d3x::constants::M_MOON;
@@ -121,6 +122,8 @@ PYBIND11_MODULE(_core, m) {
              py::arg("pos"), py::arg("vel"), py::arg("mass"),
              "Add a body with position [m], velocity [m/s], and mass [kg]. Returns body index. "
              "Raises ValueError for a negative mass or non-finite values.")
+        .def("remove_body", &World::remove_body, py::arg("index"),
+             "Remove one body; later bodies shift down one index. Raises IndexError.")
         .def("clear", &World::clear,
              "Remove all bodies and reset time")
         .def_readonly("count", &World::count,

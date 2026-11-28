@@ -49,6 +49,18 @@ std::size_t World::add_body(Vec3 pos, Vec3 vel, real m) {
     return count++;
 }
 
+void World::remove_body(std::size_t i) {
+    if (i >= count) {
+        throw std::out_of_range("remove_body: no body " + std::to_string(i) +
+                                " (world has " + std::to_string(count) + ")");
+    }
+    for (auto* v : {&px, &py, &pz, &vx, &vy, &vz, &ax, &ay, &az, &mass}) {
+        v->erase(v->begin() + static_cast<std::ptrdiff_t>(i));
+    }
+    --count;
+    accel_valid = false;
+}
+
 void World::clear() {
     px.clear(); py.clear(); pz.clear();
     vx.clear(); vy.clear(); vz.clear();

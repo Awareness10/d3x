@@ -52,6 +52,9 @@ struct World {
     // non-finite position, velocity or mass.
     std::size_t add_body(Vec3 pos, Vec3 vel, real m);
 
+    // Remove body i (later bodies shift down one index). Throws std::out_of_range.
+    void remove_body(std::size_t i);
+
     // Clear all bodies
     void clear();
 

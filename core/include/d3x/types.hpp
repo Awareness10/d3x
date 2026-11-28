@@ -18,6 +18,7 @@ namespace constants {
     constexpr real AU = 1.495978707e11;    // Astronomical unit [m] (IAU 2012, exact)
     constexpr real DAY = 86400.0;          // Seconds per day
     constexpr real YEAR = 365.25 * DAY;    // Julian year [s]
+    constexpr real KM = 1e3;               // Kilometre [m]
 
     // Standard gravitational parameters [m³/s²]
     constexpr real MU_SUN = 1.32712440041939e20;  // JPL DE430
