@@ -11,7 +11,7 @@ friendliness of the API and viewer.**
 ## Setup and the verification loop
 
 ```bash
-make install    # build the C++ core into the venv (uv pip install -e ".[dev]")
+make install    # build the C++ core into the venv and install dev tools (uv sync)
 make test       # pytest: tests/python + tests/step_defs (BDD), ~1 s
 make test-cpp   # C++ doctest suite, no Python involved
 make check      # ruff lint + format check, exactly what CI runs
@@ -19,9 +19,10 @@ make bench      # speed + accuracy vs. exact solutions (scripts/bench.py)
 python scripts/sync_readme.py --check   # README generated sections up to date (CI checks)
 ```
 
-- **After any change under `core/`, run `make install` before `make test`.** Python imports
-  the compiled `_core` from the venv; without a rebuild you are testing the old binary. (If an
-  outer virtualenv is active, `unset VIRTUAL_ENV` first so `uv` uses the project's `.venv`.)
+- `uv run` rebuilds the C++ extension automatically when files under `core/` change
+  (`[tool.uv] cache-keys` in pyproject.toml); `make install` forces a rebuild. Check that a
+  new binding exists (`hasattr(d3x.World, "...")`) if in doubt. If an outer virtualenv is
+  active, `unset VIRTUAL_ENV` first so `uv` uses the project's `.venv`.
 - A change is done when `make test`, `make test-cpp` and `make check` pass, the README is in
   sync, and the build has no new compiler warnings (`-Wall -Wextra` are on).
 - Run the smallest relevant test first (`uv run pytest tests/python/test_integrate.py -q`), then
@@ -29,6 +30,18 @@ python scripts/sync_readme.py --check   # README generated sections up to date (
 - Never open the viewer window in automated runs: it needs a display and blocks. Viewer logic
   is tested headlessly (`tests/python/test_viz.py` uses an EGL context and skips without GL);
   for examples, import them and call `build_world()` plus a few `integrate()` calls instead.
+- To *see* a UI change, render offscreen and look at the image: build a `Renderer` and
+  `Overlay` on `moderngl.create_context(standalone=True, backend="egl")`, call
+  `panels.draw_panels()` with a stand-in viewer (see `test_full_panels_render`), and save
+  `fbo.read()` as a PNG with Pillow.
+- Camera matrices are row-major numpy (`clip = M @ p`); upload them to shaders with
+  `renderer.gl_matrix()`, never `.tobytes()` (GLSL is column-major: that silently transposes
+  the view). The camera is Z-up: orbits lie in the XY plane.
+- Sandbox edits go through `SimController._edit()`, which moves the energy reference, so the
+  drift readout keeps measuring integration error only.
+- Keep simulation logic out of the GUI: buttons call `SimController` methods, which are
+  testable without OpenGL. New controls go in `panels.py`, plus a keyboard shortcut in
+  `Viewer._on_key` and a line in `CONTROLS`.
 
 ## Repository map
 
@@ -40,8 +53,11 @@ core/src/integrators.cpp          RK4, DOPRI54 (+ integrate driver, FSAL), leapf
 core/bindings/module.cpp          pybind11 bindings, zero-copy numpy views, GIL release
 src/d3x/__init__.py               public re-exports (keep __all__ in sync)
 src/d3x/_core/*.pyi               HAND-MAINTAINED type stubs; feed IDEs and README's API section
-src/d3x/orbits.py                 setup helpers (circular orbits, Kepler period)
-src/d3x/viz/                      Viewer (window, camera, renderer, SoA trail ring buffer)
+src/d3x/orbits.py                 circular/Keplerian orbits, elements <-> state, Hill radius
+src/d3x/systems.py                ready-made systems (Solar System at J2000: names, radii, epoch)
+src/d3x/viz/                      Viewer: window, camera, renderer, trail ring buffer,
+                                  controller.py (SimController: pause/step/speed/integrator,
+                                  no GL), overlay.py (immediate-mode GUI), panels.py (layout)
 tests/python/                     unit tests;  tests/features + tests/step_defs: pytest-bdd
 tests/cpp/                        doctest suite (built with -DBUILD_TESTS=ON)
 scripts/                          bench.py, sync_readme.py (+ api_gen.py)
@@ -65,9 +81,12 @@ tasks.md                          local task list (gitignored); may be stale or 
    such identities: use them (`fractions.Fraction` is your friend).
 4. Integrator invariants to preserve:
    - `w.accel_valid` means `ax/ay/az` are the gravity of the current positions with
-     `w.softening`. Set it only when that is true; clear it when positions/masses may change
-     behind the integrators' back. Only `step_leapfrog` relies on it; RK4 and DOPRI always
-     evaluate their first stage because users can write through numpy views.
+     `w.softening`, as far as the library can tell. It is informational: **no integrator may
+     trust it**, because writes through a numpy view fetched earlier are invisible (an
+     independent review caught leapfrog doing exactly that). Every public stepping call
+     computes its first gravity evaluation itself.
+   - numpy views point into `std::vector` storage; `add_body`/`clear` can invalidate them.
+     Never keep a view across those calls (in tests, examples or the viewer).
    - `integrate()` may reuse the last DOPRI stage (FSAL) because the state cannot change
      inside one C++ call. Do not add that reuse to `step_dopri54`.
    - The DOPRI error norm is per body, relative to distance/speed from the centre of mass,

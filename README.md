@@ -7,8 +7,8 @@ gravity) with zero-copy numpy views, Python scripting, and a real-time 3D viewer
   choice of origin or frame; RK4; symplectic leapfrog; consistent Plummer softening.
 - **Fast**: ~1.4 G body pairs/s per core for gravity; whole integrations run in C++
   (`integrate`, `steps=`) without per-step Python overhead.
-- **Friendly**: helpers for circular orbits and the barycentric frame, clear errors for bad
-  input, and a viewer with live speed control.
+- **Friendly**: the Solar System at J2000 ready to go (`d3x.systems`), Keplerian and circular
+  orbit helpers, clear errors for bad input, and an interactive sandbox viewer.
 
 ## Dependencies
 
@@ -17,17 +17,18 @@ gravity) with zero-copy numpy views, Python scripting, and a real-time 3D viewer
 * `moderngl>=5.12.0`
 * `glfw>=2.10.0`
 * `PyGLM>=2.7`
+* `Pillow>=10.1`
 <!-- /DEPENDENCIES -->
 
 ## Installation
 
 <!-- INSTALL -->
 ```bash
-# Install with uv (recommended): builds the C++ core and installs dev tools
-uv sync --extra dev
+# Install with uv (recommended): builds the C++ core and installs the dev tools
+uv sync
 
-# Alternative (pip)
-pip install -e ".[dev]"
+# Alternative (pip >= 25.1)
+pip install -e . --group dev
 
 # Run the visualization examples
 uv run python examples/solar_system.py
@@ -53,18 +54,45 @@ print(stats)  # IntegrationStats(accepted=..., rejected=..., gravity_evaluations
 print(f"relative energy error after a year: {abs(world.total_energy() / e0 - 1):.1e}")
 ```
 
-Watch it live:
+### The Solar System sandbox
+
+```bash
+uv run python examples/solar_system.py              # 1 week per second
+uv run python examples/solar_system.py --speed 1x   # real time
+```
+
+The Sun, the eight planets at their J2000 positions (JPL mean elements) and the major moons,
+with a GUI overlay (F1 or Tab hides it):
+
+- **Simulation**: pause, single step, reset; speed in simulated time per *real* second, from
+  1x (real time) through 1 h/s, 1 d/s, 1 wk/s, 1 mo/s to 1 yr/s, with a warning when the CPU
+  cannot keep up; integrator (DOPRI 5(4), RK4, leapfrog) and tolerance; graphics toggles.
+- **Bodies**: pick any body (or click it), "Add moon" to the selected body (a planet when
+  nothing is selected).
+- **System**: calendar date; kinetic, potential and total energy, virial ratio 2K/|U|,
+  angular momentum; integration energy drift (your edits and collisions are accounted for
+  separately); interactions per second and step cost.
+- **Selected**: mass, radius, surface gravity; orbit around what it is bound to (distance,
+  speed, a/e, period, inclination), escape speed, Hill radius; sandbox tools: add a moon,
+  scale the mass (/10 to x10), push it (+-1 %, +-10 % speed), delete it, zoom to it.
+- Bodies whose spheres touch merge (mass and momentum conserved, the heat goes into the
+  energy books).
+
+Keys: Space pause, N step, F5 reset, `[`/`]` speed, M add moon, Del delete, Z zoom to,
+T/G/A trails/grid/axes, R reset view, H prints all. Mouse: left drag orbits, right drag pans,
+scroll zooms from a moon's orbit out to the whole system.
+
+In your own scripts:
 
 ```python
+from d3x.systems import solar_system
 from d3x.viz import Viewer
 
-with Viewer(world, title="Sun, Earth, Moon", show_fps=True) as viewer:
-    viewer.print_controls()
-    dt = None
+system = solar_system()
+viewer = Viewer(system.world, names=system.names, radii=system.radii, epoch=system.epoch)
+with viewer:
     while viewer.running:
-        if not viewer.paused:
-            # [ and ] in the window halve/double viewer.time_scale
-            dt = d3x.integrate(world, d3x.constants.DAY / 4 * viewer.time_scale, dt=dt).dt_next
+        viewer.advance()  # real time x the Speed setting
         viewer.update()
 ```
 
@@ -161,6 +189,7 @@ from d3x import (
 | `momentum()` | Method | Total linear momentum vector [kg·m/s] |
 | `move_to_center_of_mass()` | Method | Shift positions and velocities so the centre of mass is at the origin and at rest |
 | `potential_energy()` | Method | Total gravitational potential energy [J] (softened like the forces) |
+| `remove_body(index)` | Method | Remove one body; later bodies shift down one index. Raises IndexError. |
 | `reserve(n)` | Method | Pre-allocate memory for n bodies |
 | `total_energy()` | Method | Total mechanical energy [J] |
 | `total_mass()` | Method | Total mass [kg] |
@@ -169,15 +198,15 @@ from d3x import (
 | `ay` | Property | Acceleration y-components [m/s²] (read-only numpy view; see accelerations_valid) |
 | `az` | Property | Acceleration z-components [m/s²] (read-only numpy view; see accelerations_valid) |
 | `count` | Property | Number of bodies in the simulation |
-| `mass` | Property | Masses [kg] (numpy view) |
-| `px` | Property | Position x-components [m] (numpy view) |
-| `py_` | Property | Position y-components [m] (numpy view, named py_ to avoid collision) |
-| `pz` | Property | Position z-components [m] (numpy view) |
+| `mass` | Property | Masses [kg] (numpy view; fetch again after add_body/clear) |
+| `px` | Property | Position x-components [m] (numpy view; fetch again after add_body/clear) |
+| `py_` | Property | Position y-components [m] (numpy view; fetch again after add_body/clear) |
+| `pz` | Property | Position z-components [m] (numpy view; fetch again after add_body/clear) |
 | `softening` | Property | Plummer softening length [m] used by all integrators and potential_energy() (0 = exact Newtonian gravity) |
 | `time` | Property | Current simulation time [s] |
-| `vx` | Property | Velocity x-components [m/s] (numpy view) |
-| `vy` | Property | Velocity y-components [m/s] (numpy view) |
-| `vz` | Property | Velocity z-components [m/s] (numpy view) |
+| `vx` | Property | Velocity x-components [m/s] (numpy view; fetch again after add_body/clear) |
+| `vy` | Property | Velocity y-components [m/s] (numpy view; fetch again after add_body/clear) |
+| `vz` | Property | Velocity z-components [m/s] (numpy view; fetch again after add_body/clear) |
 
 ### `fn compute_gravity(world)`
 Compute gravitational accelerations for all bodies (using world.softening)
@@ -192,7 +221,7 @@ Advance by `duration` seconds with adaptive Dormand-Prince 5(4), landing exactly
 Attempt one adaptive Dormand-Prince 5(4) step; a rejected step returns dt_used=0. For whole integrations prefer integrate(), which is faster.
 
 ### `fn step_leapfrog(world, dt, steps)`
-Advance by `steps` fixed steps of dt with symplectic kick-drift-kick leapfrog (computes accelerations first when world.accelerations_valid is False)
+Advance by `steps` fixed steps of dt with symplectic kick-drift-kick leapfrog (computes accelerations once up front)
 
 ### `fn step_rk4(world, dt, steps)`
 Advance by `steps` fixed steps of dt seconds with 4th-order Runge-Kutta
@@ -207,14 +236,15 @@ Advance by `steps` fixed steps of dt seconds with 4th-order Runge-Kutta
 | `AU` | 149597870700.0 | m |
 | `DAY` | 86400.0 | s |
 | `G` | 6.6743e-11 | m³/(kg·s²) |
+| `KM` | 1000.0 | m |
 | `MU_EARTH` | 398600441800000.0 | m³/s² |
-| `MU_MARS` | 42828370000000.0 | m³/s² |
-| `MU_MOON` | 4902800100000.0 | m³/s² |
-| `MU_SUN` | 1.32712440041e+20 | m³/s² |
+| `MU_MARS` | 42828375214000.0 | m³/s² |
+| `MU_MOON` | 4902800066000.0 | m³/s² |
+| `MU_SUN` | 1.32712440041939e+20 | m³/s² |
 | `M_EARTH` | 5.972168494074286e+24 | kg |
-| `M_MARS` | 6.416908140179495e+23 | kg |
-| `M_MOON` | 7.3457892213415645e+22 | kg |
-| `M_SUN` | 1.9884098713123476e+30 | kg |
+| `M_MARS` | 6.416908921385015e+23 | kg |
+| `M_MOON` | 7.345789170399893e+22 | kg |
+| `M_SUN` | 1.9884098713264163e+30 | kg |
 | `YEAR` | 31557600.0 | s |
 <!-- /CONSTANTS -->
 
