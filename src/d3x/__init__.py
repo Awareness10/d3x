@@ -1,7 +1,5 @@
 """D3X - Data-oriented orbital mechanics simulation framework."""
 
-from typing import TYPE_CHECKING
-
 from d3x._core import (
     IntegrationStats,
     StepResult,
@@ -19,8 +17,8 @@ from d3x._core import (
     step_rk4,
 )
 
-if TYPE_CHECKING:
-    from d3x._core import Vec3Like
+# Anything accepted where a Vec3 is expected (pybind11 converts 3-tuples implicitly)
+Vec3Like = Vec3 | tuple[float, float, float]
 
 __version__ = "0.2.0"
 

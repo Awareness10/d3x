@@ -5,6 +5,7 @@
 #include <cmath>
 #include <limits>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 namespace d3x {
@@ -242,6 +243,7 @@ real initial_step(const World& w) {
 }  // namespace
 
 void step_rk4(World& w, real dt, std::size_t steps) {
+    if (steps == 0) return;
     Scratch& sc = scratch(w.count);
 
     for (std::size_t s = 0; s < steps; ++s) {
@@ -309,7 +311,7 @@ IntegrationStats integrate(World& w, real duration, real tol, real dt) {
             if (dt < resolution) {
                 throw std::runtime_error(
                     "integrate: step size underflow at t = " + std::to_string(t_start + elapsed) +
-                    " s (bodies too close? consider World.softening)");
+                    " s: bodies too close (consider World.softening) or a non-finite position/velocity");
             }
         }
     }
@@ -323,7 +325,10 @@ IntegrationStats integrate(World& w, real duration, real tol, real dt) {
 void step_leapfrog(World& w, real dt, std::size_t steps) {
     const std::size_t n = w.count;
     if (steps == 0) return;
-    if (!w.accel_valid) compute_gravity(w);
+    // Always start from fresh accelerations. accel_valid cannot see writes made through a numpy
+    // view obtained before the last step, and a stale first kick silently corrupts the orbit;
+    // one evaluation per call is cheap insurance (pass steps= to amortise it).
+    compute_gravity(w);
 
     // Kick-drift-kick
     const real half_dt = 0.5 * dt;

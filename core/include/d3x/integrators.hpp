@@ -27,7 +27,7 @@ StepResult step_dopri54(World& w, real dt, real tol = 1e-9);
 IntegrationStats integrate(World& w, real duration, real tol = 1e-9, real dt = 0.0);
 
 // Symplectic kick-drift-kick leapfrog, `steps` steps of dt: bounded energy error over long
-// runs. 1 gravity evaluation per step, plus one up front if w.accel_valid is false.
+// runs. 1 gravity evaluation per step, plus one up front (it never trusts cached accelerations).
 void step_leapfrog(World& w, real dt, std::size_t steps = 1);
 
 }  // namespace d3x

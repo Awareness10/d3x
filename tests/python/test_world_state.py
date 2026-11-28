@@ -79,6 +79,21 @@ class TestAccelerationCache:
         d3x.step_leapfrog(b, 3600.0)
         np.testing.assert_array_equal(state(a), state(b))
 
+    def test_writes_through_a_view_kept_from_before_are_seen_by_leapfrog(self):
+        """Review finding: the flag cannot see writes through a view fetched earlier."""
+        a = sun_earth()
+        b = sun_earth()
+        kept = a.px  # fetched before the steps
+        d3x.step_leapfrog(a, 3600.0)
+        d3x.step_leapfrog(b, 3600.0)
+        assert a.accelerations_valid  # the library believes they are current...
+        kept[1] = 1.1 * AU  # ...but this write is invisible to it
+        b.px[1] = 1.1 * AU
+        d3x.step_leapfrog(a, 3600.0)
+        d3x.compute_gravity(b)
+        d3x.step_leapfrog(b, 3600.0)
+        np.testing.assert_array_equal(state(a), state(b))
+
     def test_writes_through_position_views_are_seen_by_leapfrog(self):
         a = sun_earth()
         b = sun_earth()

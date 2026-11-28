@@ -32,8 +32,11 @@ py::array_t<real> view(World& w, std::vector<real>& v, bool writable) {
 }
 
 // Views that can change positions or masses invalidate the cached accelerations: we cannot
-// see writes through them, so assume the worst. (A view kept from before a step and written
-// to after it is not caught; call compute_gravity() before step_leapfrog() in that case.)
+// see writes through them, so assume the worst. (A view kept from earlier and written to
+// later is not caught; that is why no integrator trusts the flag.)
+//
+// Views point straight into the World's std::vector storage. add_body() can reallocate it,
+// and clear() empties it: fetch views again after those (documented on each property).
 py::array_t<real> gravity_view(World& w, std::vector<real>& v) {
     w.accel_valid = false;
     return view(w, v, true);
@@ -88,7 +91,7 @@ PYBIND11_MODULE(_core, m) {
         .def_readonly("dt_next", &StepResult::dt_next, "Suggested next step [s]")
         .def_readonly("error_estimate", &StepResult::error_estimate,
                       "Scaled error estimate; the step is accepted when it is <= tol")
-        .def_property_readonly("accepted", [](const StepResult& r) { return r.dt_used > 0.0; },
+        .def_property_readonly("accepted", [](const StepResult& r) { return r.dt_used != 0.0; },
                                "Whether the step was accepted")
         .def("__repr__", [](const StepResult& r) {
             return "StepResult(dt_used=" + fmt(r.dt_used) + ", dt_next=" + fmt(r.dt_next) +
@@ -141,19 +144,19 @@ PYBIND11_MODULE(_core, m) {
 
         // Zero-copy numpy array views
         .def_property_readonly("px", [](World& w) { return gravity_view(w, w.px); },
-             "Position x-components [m] (numpy view)")
+             "Position x-components [m] (numpy view; fetch again after add_body/clear)")
         .def_property_readonly("py_", [](World& w) { return gravity_view(w, w.py); },
-             "Position y-components [m] (numpy view, named py_ to avoid collision)")
+             "Position y-components [m] (numpy view; fetch again after add_body/clear)")
         .def_property_readonly("pz", [](World& w) { return gravity_view(w, w.pz); },
-             "Position z-components [m] (numpy view)")
+             "Position z-components [m] (numpy view; fetch again after add_body/clear)")
         .def_property_readonly("vx", [](World& w) { return view(w, w.vx, true); },
-             "Velocity x-components [m/s] (numpy view)")
+             "Velocity x-components [m/s] (numpy view; fetch again after add_body/clear)")
         .def_property_readonly("vy", [](World& w) { return view(w, w.vy, true); },
-             "Velocity y-components [m/s] (numpy view)")
+             "Velocity y-components [m/s] (numpy view; fetch again after add_body/clear)")
         .def_property_readonly("vz", [](World& w) { return view(w, w.vz, true); },
-             "Velocity z-components [m/s] (numpy view)")
+             "Velocity z-components [m/s] (numpy view; fetch again after add_body/clear)")
         .def_property_readonly("mass", [](World& w) { return gravity_view(w, w.mass); },
-             "Masses [kg] (numpy view)")
+             "Masses [kg] (numpy view; fetch again after add_body/clear)")
         .def_property_readonly("ax", [](World& w) { return view(w, w.ax, false); },
              "Acceleration x-components [m/s²] (read-only numpy view; see accelerations_valid)")
         .def_property_readonly("ay", [](World& w) { return view(w, w.ay, false); },
@@ -216,5 +219,5 @@ PYBIND11_MODULE(_core, m) {
           py::arg("world"), py::arg("dt"), py::arg("steps") = 1,
           py::call_guard<py::gil_scoped_release>(),
           "Advance by `steps` fixed steps of dt with symplectic kick-drift-kick leapfrog "
-          "(computes accelerations first when world.accelerations_valid is False)");
+          "(computes accelerations once up front)");
 }

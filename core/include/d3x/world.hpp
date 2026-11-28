@@ -38,10 +38,11 @@ struct World {
     // 0 is exact Newtonian gravity; a small positive value keeps close encounters finite.
     real softening = 0.0;
 
-    // True when ax/ay/az hold the gravity of the current positions (with this softening).
-    // compute_gravity(), step_dopri54() and step_leapfrog() set it; anything that can change
-    // positions or masses behind the integrators' back clears it (add_body, clear, writable
-    // numpy views in the Python bindings). step_leapfrog() recomputes gravity when it is false.
+    // True when ax/ay/az hold the gravity of the current positions (with this softening), as
+    // far as the library can tell. compute_gravity(), step_dopri54() and step_leapfrog() set
+    // it; add_body, clear, softening changes and fetching writable position/mass views in the
+    // Python bindings clear it. Informational: no integrator relies on it, because writes
+    // through a view fetched earlier are invisible here.
     bool accel_valid = false;
 
     // Pre-allocate memory for n bodies

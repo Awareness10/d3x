@@ -183,22 +183,22 @@ class World:
     @property
     def mass(self) -> numpy.typing.NDArray[numpy.float64]:
         """
-        Masses [kg] (numpy view)
+        Masses [kg] (numpy view; fetch again after add_body/clear)
         """
     @property
     def px(self) -> numpy.typing.NDArray[numpy.float64]:
         """
-        Position x-components [m] (numpy view)
+        Position x-components [m] (numpy view; fetch again after add_body/clear)
         """
     @property
     def py_(self) -> numpy.typing.NDArray[numpy.float64]:
         """
-        Position y-components [m] (numpy view, named py_ to avoid collision)
+        Position y-components [m] (numpy view; fetch again after add_body/clear)
         """
     @property
     def pz(self) -> numpy.typing.NDArray[numpy.float64]:
         """
-        Position z-components [m] (numpy view)
+        Position z-components [m] (numpy view; fetch again after add_body/clear)
         """
     @property
     def softening(self) -> float:
@@ -217,17 +217,17 @@ class World:
     @property
     def vx(self) -> numpy.typing.NDArray[numpy.float64]:
         """
-        Velocity x-components [m/s] (numpy view)
+        Velocity x-components [m/s] (numpy view; fetch again after add_body/clear)
         """
     @property
     def vy(self) -> numpy.typing.NDArray[numpy.float64]:
         """
-        Velocity y-components [m/s] (numpy view)
+        Velocity y-components [m/s] (numpy view; fetch again after add_body/clear)
         """
     @property
     def vz(self) -> numpy.typing.NDArray[numpy.float64]:
         """
-        Velocity z-components [m/s] (numpy view)
+        Velocity z-components [m/s] (numpy view; fetch again after add_body/clear)
         """
 
 @typing.overload
@@ -261,7 +261,7 @@ def step_dopri54(
 
 def step_leapfrog(world: World, dt: typing.SupportsFloat, steps: typing.SupportsInt = 1) -> None:
     """
-    Advance by `steps` fixed steps of dt with symplectic kick-drift-kick leapfrog (computes accelerations first when world.accelerations_valid is False)
+    Advance by `steps` fixed steps of dt with symplectic kick-drift-kick leapfrog (computes accelerations once up front)
     """
 
 def step_rk4(world: World, dt: typing.SupportsFloat, steps: typing.SupportsInt = 1) -> None:

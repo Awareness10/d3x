@@ -90,6 +90,31 @@ class TestIntegrate:
         assert stats.accepted == accepted
         np.testing.assert_allclose(state(world_a), state(world_b), rtol=1e-12, atol=1e-6)
 
+    def test_fsal_survives_rejected_steps(self):
+        """A far too large first step forces rejections; FSAL must still match a plain loop."""
+        world_a, omega = circular_pair()
+        world_b, _ = circular_pair()
+        dt, end = 10 * d3x.constants.DAY, 200 * d3x.constants.DAY
+        stats = d3x.integrate(world_a, end, tol=1e-10, dt=dt)
+        assert stats.rejected > 0
+        t = 0.0
+        while t < end:
+            last = dt >= end - t
+            h = end - t if last else dt
+            r = d3x.step_dopri54(world_b, h, tol=1e-10)
+            if r.accepted:
+                t = end if last else t + h
+                dt = max(dt, r.dt_next) if last else r.dt_next
+            else:
+                dt = r.dt_next
+        np.testing.assert_array_equal(state(world_a), state(world_b))
+        assert separation_error(world_a, AU, omega, end) < 1e-8
+
+    def test_backward_step_counts_as_accepted(self):
+        world, _ = circular_pair()
+        r = d3x.step_dopri54(world, -3600.0)
+        assert r.accepted and r.dt_used == -3600.0 and world.time == -3600.0
+
     def test_dt_next_continues_where_the_last_call_left_off(self):
         world, omega = circular_pair()
         stats = d3x.integrate(world, YEAR / 2)

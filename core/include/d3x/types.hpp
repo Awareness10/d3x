@@ -20,10 +20,10 @@ namespace constants {
     constexpr real YEAR = 365.25 * DAY;    // Julian year [s]
 
     // Standard gravitational parameters [m³/s²]
-    constexpr real MU_SUN = 1.32712440041e20;    // JPL DE440
-    constexpr real MU_EARTH = 3.986004418e14;    // IERS / WGS84 (includes atmosphere)
-    constexpr real MU_MOON = 4.9028001e12;       // JPL DE440
-    constexpr real MU_MARS = 4.282837e13;        // JPL DE440, Mars system
+    constexpr real MU_SUN = 1.32712440041939e20;  // JPL DE430
+    constexpr real MU_EARTH = 3.986004418e14;     // IERS 2010 / WGS84 (includes atmosphere)
+    constexpr real MU_MOON = 4.902800066e12;      // JPL DE430
+    constexpr real MU_MARS = 4.2828375214e13;     // JPL DE430, Mars system
 
     // Masses [kg], derived as GM / G
     constexpr real M_SUN = MU_SUN / G;
