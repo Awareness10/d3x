@@ -5,6 +5,8 @@ import moderngl
 
 from .camera import Camera
 
+CLICK_SLOP = 4.0  # [px] a press and release closer than this is a click, not a drag
+
 
 class Window:
     """GLFW window with input handling."""
@@ -51,6 +53,7 @@ class Window:
         # (needs wants_mouse(x, y), on_mouse_move(x, y), on_mouse_button(pressed, x, y)).
         self.ui = None
         self._ui_drag = False
+        self._press_pos: dict[int, tuple[float, float]] = {}
 
         # Callbacks
         self._on_key: list = []
@@ -95,7 +98,13 @@ class Window:
                 self.camera.orbit(dx, dy)
 
     def _mouse_button_callback(self, window, button: int, action: int, mods: int) -> None:
-        x, y = self._mouse_pos
+        # Ask for the real position: no motion event may have arrived since the pointer
+        # entered the window (e.g. the first click after entering on Wayland), so the
+        # position tracked from motion callbacks can be stale.
+        x, y = glfw.get_cursor_pos(self.handle)
+        self._mouse_pos = (x, y)
+        if self.ui is not None:
+            self.ui.on_mouse_move(x, y)
         # Presses over the overlay belong to it, and so does the matching release.
         if button == glfw.MOUSE_BUTTON_LEFT and self.ui is not None:
             if action == glfw.PRESS and self.ui.wants_mouse(x, y):
@@ -110,11 +119,16 @@ class Window:
         was_pressed = self._mouse_pressed.get(button, False)
         if button in self._mouse_pressed:
             self._mouse_pressed[button] = action == glfw.PRESS
+        if action == glfw.PRESS:
+            self._press_pos[button] = (x, y)
 
-        # Fire click on release (if wasn't a drag)
+        # A release is a click only if the pointer barely moved: the end of a camera drag
+        # must not count as a click on empty space (which would deselect the tracked body).
         if action == glfw.RELEASE and was_pressed:
-            for callback in self._on_click:
-                callback(self._mouse_pos[0], self._mouse_pos[1], button)
+            px, py = self._press_pos.get(button, (x, y))
+            if (x - px) ** 2 + (y - py) ** 2 <= CLICK_SLOP**2:
+                for callback in self._on_click:
+                    callback(x, y, button)
 
     def _scroll_callback(self, window, xoffset: float, yoffset: float) -> None:
         if self.ui is not None and self.ui.wants_mouse(*self._mouse_pos):

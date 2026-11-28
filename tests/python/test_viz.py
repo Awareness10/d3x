@@ -244,3 +244,18 @@ def test_camera_target_renders_at_screen_centre(gl, distance):
     ys, xs = np.nonzero(img.max(axis=2) > 60)
     assert len(xs) > 0
     assert abs(xs.mean() - 79.5) < 2 and abs(ys.mean() - 59.5) < 2
+
+
+def test_font_atlas_cells_have_empty_gutters():
+    """Regression: glyph ink touched the cell edges, so linear filtering at fractional quad
+    positions bled neighbouring glyphs into text (thin bars, seen in the live window)."""
+    from d3x.viz.overlay import FontAtlas
+
+    for scale in (1.0, 2.0):
+        f = FontAtlas(14, scale)
+        img = np.asarray(f.image)
+        for i in range(len(f.CHARS)):
+            col, row = i % f.COLUMNS, i // f.COLUMNS
+            cell = img[row * f.cell_h : (row + 1) * f.cell_h, col * f.cell_w : (col + 1) * f.cell_w]
+            border = np.concatenate([cell[0], cell[-1], cell[:, 0], cell[:, -1]])
+            assert border.max() == 0, f"glyph {f.CHARS[i]!r} touches its cell edge at scale {scale}"

@@ -93,14 +93,24 @@ class FontAtlas:
         chars = list(self.CHARS)
         self._index = {c: i for i, c in enumerate(chars)}
 
-        self.cell_w = math.ceil(max(font.getlength(c) for c in chars)) + 2  # atlas pixels
-        self.cell_h = ascent + descent + 2
+        # Each cell holds the glyph's full ink box (which can extend past its advance, and
+        # left of the origin) plus a transparent gutter, so linear filtering at a quad's edge
+        # never picks up a neighbouring glyph.
+        boxes = [font.getbbox(c) for c in chars]
+        left = min(0, min(b[0] for b in boxes))  # ink left of the pen position (e.g. "/")
+        right = max(max(b[2] for b in boxes), math.ceil(max(font.getlength(c) for c in chars)))
+        bottom = max(ascent + descent, max(b[3] for b in boxes))
+        self.pad = 2 * max(1, math.ceil(scale))  # gutter [atlas pixels]
+        self.origin = self.pad - left  # pen position inside a cell [atlas pixels]
+        self.cell_w = (right - left) + 2 * self.pad
+        self.cell_h = bottom + 2 * self.pad
         rows = math.ceil(len(chars) / self.COLUMNS)
         self.image = Image.new("L", (self.COLUMNS * self.cell_w, rows * self.cell_h), 0)
         draw = ImageDraw.Draw(self.image)
         for i, ch in enumerate(chars):
             col, row = i % self.COLUMNS, i // self.COLUMNS
-            draw.text((col * self.cell_w + 1, row * self.cell_h + 1), ch, font=font, fill=255)
+            x, y = col * self.cell_w + self.origin, row * self.cell_h + self.pad
+            draw.text((x, y), ch, font=font, fill=255)
 
         # Metrics in window pixels
         self.advance = {c: font.getlength(c) / scale for c in chars}
@@ -277,6 +287,7 @@ class Overlay:
     def text(self, out: list[np.ndarray], text: str, x: float, y: float, color) -> None:
         """Draw text at (x, y) (top-left); '^35' style exponents become superscripts."""
         f = self.font
+        s = f.scale
         pen = x
         for segment, sup in split_superscripts(text):
             k = SUPERSCRIPT_SCALE if sup else 1.0
@@ -285,8 +296,10 @@ class Overlay:
                 if ch not in f.advance:
                     ch = "?"
                 if ch != " ":
-                    rect = (pen - k / f.scale, y + dy - k / f.scale, f.glyph_w * k, f.glyph_h * k)
-                    self.quad(out, rect, color, f.uv(ch))
+                    # Snap to whole framebuffer pixels: sharper, and no sub-texel sampling
+                    gx = round((pen - f.origin * k / s) * s) / s
+                    gy = round((y + dy - f.pad * k / s) * s) / s
+                    self.quad(out, (gx, gy, f.glyph_w * k, f.glyph_h * k), color, f.uv(ch))
                 pen += f.advance[ch] * k
 
     def clicked(self, rect: Rect) -> bool:

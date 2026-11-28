@@ -178,10 +178,11 @@ def _simulation_panel(viewer: Viewer) -> None:
                 viewer.trail_buffer.clear()
             if p.button("Reset view"):
                 viewer.reset_view()
+        # Always one status line, so panels below never jump when a message appears
         if sim.error:
             p.label(_fit(sim.error, ui, p.inner_width), WARN)
-        elif sim.message:
-            p.label(_fit(sim.message, ui, p.inner_width), TEXT_DIM)
+        else:
+            p.label(_fit(sim.message or "Ready", ui, p.inner_width), TEXT_DIM)
 
 
 def _bodies_panel(viewer: Viewer) -> None:
