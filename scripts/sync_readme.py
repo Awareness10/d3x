@@ -21,27 +21,6 @@ README_PATH = ROOT / "README.md"
 FEATURES_DIR = ROOT / "tests" / "features"
 
 
-def generate_features() -> str:
-    """Generate feature summary from Gherkin files."""
-    lines = ["| Feature | Scenarios | Description |", "|---------|-----------|-------------|"]
-
-    feature_info = [
-        ("world.feature", "World Container", "Body management, SoA arrays, zero-copy numpy"),
-        ("gravity.feature", "Gravity", "Inverse-square law, Newton's 3rd, superposition"),
-        ("integrators.feature", "Integrators", "RK4, DOPRI54 adaptive, leapfrog symplectic"),
-        ("conservation.feature", "Conservation", "Energy, angular momentum, integrator comparison"),
-    ]
-
-    for filename, name, desc in feature_info:
-        path = FEATURES_DIR / filename
-        if path.exists():
-            content = path.read_text()
-            scenario_count = len(re.findall(r"^\s*Scenario:", content, re.MULTILINE))
-            lines.append(f"| {name} | {scenario_count} | {desc} |")
-
-    return "\n".join(lines)
-
-
 def generate_install() -> str:
     """Generate installation instructions."""
     return """```bash
@@ -73,14 +52,73 @@ def generate_dependencies() -> str:
     return "\n".join(f"* `{dep}`" for dep in project["dependencies"])
 
 
+def generate_tests() -> str:
+    """Test inventory: BDD scenarios per feature and test functions per unit-test file."""
+    import ast
+
+    lines = ["| Suite | Tests | What it covers |", "|-------|------:|----------------|"]
+    for path in sorted((ROOT / "tests" / "python").glob("test_*.py")):
+        tree = ast.parse(path.read_text())
+        doc = (ast.get_docstring(tree) or "").splitlines()[0] if ast.get_docstring(tree) else ""
+        count = sum(
+            1
+            for node in ast.walk(tree)
+            if isinstance(node, ast.FunctionDef) and node.name.startswith("test_")
+        )
+        lines.append(f"| `tests/python/{path.name}` | {count} | {doc} |")
+    scenarios = sum(
+        len(re.findall(r"^\s*Scenario:", f.read_text(), re.MULTILINE))
+        for f in FEATURES_DIR.glob("*.feature")
+    )
+    lines.append(
+        f"| `tests/features/*.feature` (pytest-bdd) | {scenarios} | Behaviour specs in Gherkin |"
+    )
+    cpp = (ROOT / "tests" / "cpp" / "test_orbits.cpp").read_text().count("TEST_CASE(")
+    lines.append(f"| `tests/cpp/` (doctest) | {cpp} | The C++ core without Python |")
+    lines.append("")
+    lines.append("Counts are test functions; parametrized cases run several times each.")
+    return "\n".join(lines)
+
+
+def generate_helpers() -> str:
+    """Public functions and classes of the pure-Python modules, from their docstrings."""
+    import ast
+
+    modules = [
+        ("d3x.orbits", ROOT / "src" / "d3x" / "orbits.py"),
+        ("d3x.systems", ROOT / "src" / "d3x" / "systems.py"),
+        ("d3x.viz", ROOT / "src" / "d3x" / "viz" / "__init__.py"),
+        ("d3x.viz.controller", ROOT / "src" / "d3x" / "viz" / "controller.py"),
+    ]
+    lines = ["| Module | Name | Description |", "|--------|------|-------------|"]
+    for module, path in modules:
+        tree = ast.parse(path.read_text())
+        exported = None
+        for node in tree.body:
+            if isinstance(node, ast.Assign) and any(
+                isinstance(t, ast.Name) and t.id == "__all__" for t in node.targets
+            ):
+                exported = {e.value for e in node.value.elts if isinstance(e, ast.Constant)}
+        for node in tree.body:
+            if not isinstance(node, ast.FunctionDef | ast.ClassDef):
+                continue
+            if node.name.startswith("_") or (exported is not None and node.name not in exported):
+                continue
+            doc = (ast.get_docstring(node) or "-").strip().split("\n\n")[0].replace("\n", " ")
+            kind = "class" if isinstance(node, ast.ClassDef) else "fn"
+            lines.append(f"| `{module}` | {kind} `{node.name}` | {doc} |")
+    return "\n".join(lines)
+
+
 # Registry of binding generators
 GENERATORS = {
     "CONSTANTS": generate_constants,
     "API": generate_api,
-    "FEATURES": generate_features,
     "INSTALL": generate_install,
     "INTEGRATORS": generate_integrators,
     "DEPENDENCIES": generate_dependencies,
+    "TESTS": generate_tests,
+    "HELPERS": generate_helpers,
 }
 
 

@@ -30,10 +30,12 @@ python scripts/sync_readme.py --check   # README generated sections up to date (
 - Never open the viewer window in automated runs: it needs a display and blocks. Viewer logic
   is tested headlessly (`tests/python/test_viz.py` uses an EGL context and skips without GL);
   for examples, import them and call `build_world()` plus a few `integrate()` calls instead.
-- To *see* a UI change, render offscreen and look at the image: build a `Renderer` and
-  `Overlay` on `moderngl.create_context(standalone=True, backend="egl")`, call
-  `panels.draw_panels()` with a stand-in viewer (see `test_full_panels_render`), and save
-  `fbo.read()` as a PNG with Pillow.
+- To *see* a UI change, render it headlessly with the real code and look at the image:
+  `d3x.viz.OffscreenViewer(world, ...)`, `advance()`, `render()`, `save("x.png")` (see
+  `scripts/screenshot.py`, which also regenerates the README screenshots).
+- The README is tested: `tests/python/test_readme.py` runs its Python snippets, checks local
+  links, anchors, documented keys and example commands. After changing behaviour, an example
+  flag, a key or the test files, run `uv run python scripts/sync_readme.py` and the tests.
 - Camera matrices are row-major numpy (`clip = M @ p`); upload them to shaders with
   `renderer.gl_matrix()`, never `.tobytes()` (GLSL is column-major: that silently transposes
   the view). The camera is Z-up: orbits lie in the XY plane.
