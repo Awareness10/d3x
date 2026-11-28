@@ -9,7 +9,7 @@ uniform float viewport_height;
 
 in vec3 in_position;   // Instance position
 in vec3 in_color;      // Instance color
-in float in_size;      // Instance size (radius)
+in float in_size;      // Instance size [pixels at 720 px viewport height]
 
 out vec3 v_color;
 
@@ -17,10 +17,9 @@ void main() {
     v_color = in_color;
     gl_Position = view_proj * vec4(in_position, 1.0);
 
-    // Point size based on size relative to clip depth (stable at all angles)
-    float dist = gl_Position.w;  // Distance from camera
-    float proj_size = (in_size / dist) * viewport_height * 0.5;
-    gl_PointSize = clamp(proj_size, 6.0, 200.0);
+    // Constant on-screen size (bodies span ~10 orders of magnitude in distance, so
+    // perspective-sized sprites would be invisible or fill the screen), scaled for DPI.
+    gl_PointSize = clamp(in_size * viewport_height / 720.0, 3.0, 64.0);
 }
 """
 

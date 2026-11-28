@@ -18,7 +18,15 @@ from .shaders import (
 )
 from .trail import TrailBuffer
 
+
 # Professional dark color scheme
+def gl_matrix(m: np.ndarray) -> bytes:
+    """Bytes for a mat4 uniform. Camera matrices are row-major numpy arrays (math layout:
+    clip = M @ p, as the picking code uses them); GLSL reads uniforms column-major, so
+    uploading m.tobytes() directly would hand every shader the transpose."""
+    return np.ascontiguousarray(np.asarray(m, dtype=np.float32).T).tobytes()
+
+
 BACKGROUND_COLOR = (0.02, 0.02, 0.03, 1.0)  # Deep space black
 GRID_COLOR = (0.3, 0.3, 0.4, 1.0)  # Visible grid
 
@@ -84,6 +92,7 @@ class Renderer:
 
         self.show_grid = True
         self.show_axes = False  # Hidden by default - toggle with 'A' key
+        self.show_trails = True
         self.show_gizmo = True  # Corner orientation gizmo
 
     def _init_body_buffers(self) -> None:
@@ -114,7 +123,7 @@ class Renderer:
         self.grid_extent = 1.0
         self._last_grid_scale = -1.0
 
-    def _update_grid(self, camera_distance: float) -> None:
+    def _update_grid(self, camera_distance: float, center=(0.0, 0.0, 0.0)) -> None:
         """Update grid to appropriate scale for current zoom level."""
         # Calculate grid spacing based on camera distance
         # We want ~10-20 grid lines visible, so spacing ~ distance / 10
@@ -133,12 +142,19 @@ class Renderer:
             nice_spacing = 10.0
         grid_step = nice_spacing * magnitude
 
-        # Skip update if scale hasn't changed significantly
-        if abs(grid_step - self._last_grid_scale) / max(grid_step, 0.001) < 0.01:
+        # Centre on the camera target, snapped to whole cells so the grid does not swim
+        cx = round(float(center[0]) / grid_step) * grid_step
+        cy = round(float(center[1]) / grid_step) * grid_step
+        cz = float(center[2]) if len(center) > 2 else 0.0  # plane through the target
+
+        # Skip the rebuild if neither the scale nor the snapped centre changed
+        key = (grid_step, cx, cy, round(cz / grid_step, 1))
+        if key == getattr(self, "_grid_key", None):
             return
+        self._grid_key = key
         self._last_grid_scale = grid_step
 
-        # Generate grid lines on XY plane (z=0) - the orbital plane
+        # Grid lines parallel to the XY (orbital/ecliptic) plane, at the target's height
         lines = []
         grid_count = 10  # Lines in each direction from center
         extent = grid_count * grid_step
@@ -147,11 +163,11 @@ class Renderer:
         for i in range(-grid_count, grid_count + 1):
             pos = i * grid_step
             # Lines parallel to Y axis (constant X)
-            lines.extend([pos, -extent, 0])
-            lines.extend([pos, extent, 0])
+            lines.extend([cx + pos, cy - extent, cz])
+            lines.extend([cx + pos, cy + extent, cz])
             # Lines parallel to X axis (constant Y)
-            lines.extend([-extent, pos, 0])
-            lines.extend([extent, pos, 0])
+            lines.extend([cx - extent, cy + pos, cz])
+            lines.extend([cx + extent, cy + pos, cz])
 
         vertices = np.array(lines, dtype=np.float32)
         self.grid_vbo.write(vertices.tobytes())
@@ -315,8 +331,8 @@ class Renderer:
         else:
             normalized = np.ones_like(log_masses) * 0.5
 
-        # Map to visual size range (0.1 to 0.4 in normalized view space)
-        sizes = (0.1 + normalized * 0.3).astype(np.float32)
+        # Map to on-screen diameter (pixels at 720 px viewport height)
+        sizes = (5.0 + normalized * 13.0).astype(np.float32)
         # Make selected body slightly larger
         if selected is not None and selected < n:
             sizes[selected] *= 1.2
@@ -385,26 +401,26 @@ class Renderer:
 
         # Update adaptive grid and axes based on zoom
         old_scale = self._last_grid_scale
-        self._update_grid(camera.distance)
+        self._update_grid(camera.distance, camera.target)
         if self._last_grid_scale != old_scale:
             self._update_axes(self._last_grid_scale)
 
         # Grid (render first, behind everything)
         if self.show_grid and self.grid_vertex_count > 0:
             self.ctx.disable(moderngl.DEPTH_TEST)
-            self.grid_prog["view_proj"].write(view_proj.tobytes())
+            self.grid_prog["view_proj"].write(gl_matrix(view_proj))
             self.grid_prog["grid_color"].value = GRID_COLOR
             self.grid_vao.render(moderngl.LINES, vertices=self.grid_vertex_count)
             self.ctx.enable(moderngl.DEPTH_TEST)
 
         # Axes
         if self.show_axes:
-            self.axis_prog["view_proj"].write(view_proj.tobytes())
+            self.axis_prog["view_proj"].write(gl_matrix(view_proj))
             self.axis_vao.render(moderngl.LINES, vertices=6)
 
         # Trails
-        if hasattr(self, "trail_vertex_count") and self.trail_vertex_count > 0:
-            self.trail_prog["view_proj"].write(view_proj.tobytes())
+        if self.show_trails and getattr(self, "trail_vertex_count", 0) > 0:
+            self.trail_prog["view_proj"].write(gl_matrix(view_proj))
             # Render each body's trail as separate line strip
             for b in range(self.trail_num_bodies):
                 start = b * self.trail_points_per_body
@@ -416,7 +432,7 @@ class Renderer:
 
         # Bodies
         if hasattr(self, "body_count") and self.body_count > 0:
-            self.body_prog["view_proj"].write(view_proj.tobytes())
+            self.body_prog["view_proj"].write(gl_matrix(view_proj))
             self.body_prog["viewport_height"].value = float(self.ctx.viewport[3])
             self.body_vao.render(moderngl.POINTS, vertices=self.body_count)
 
@@ -424,7 +440,7 @@ class Renderer:
         if self.show_gizmo:
             self.ctx.disable(moderngl.DEPTH_TEST)
             rotation = camera.rotation_matrix()
-            self.gizmo_prog["rotation"].write(rotation.tobytes())
+            self.gizmo_prog["rotation"].write(gl_matrix(rotation))
             # Position in bottom-left corner (NDC: -1 to 1)
             self.gizmo_prog["offset"].value = (-0.8, -0.75)
             self.gizmo_prog["scale"].value = 0.12
