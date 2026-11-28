@@ -10,6 +10,7 @@ dependencies = [
     "moderngl>=5.12.0",
     "glfw>=2.10.0",
     "PyGLM>=2.7",
+    "Pillow>=10.1",  # viewer overlay font atlas (ImageFont.load_default(size=...))
 ]
 
 # Dev tools as a dependency group: `uv sync` and `uv run` always include it, so editing this

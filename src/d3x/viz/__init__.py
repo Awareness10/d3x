@@ -1,20 +1,23 @@
-"""D3X visualization module - real-time 3D orbital viewer.
+"""D3X visualization module - real-time 3D orbital viewer and physics sandbox.
 
 Usage:
     import d3x
+    from d3x.systems import solar_system
     from d3x.viz import Viewer
 
-    world = d3x.World()
-    world.add_body(pos=(0, 0, 0), vel=(0, 0, 0), mass=d3x.constants.M_SUN)
-    world.add_body(pos=(d3x.constants.AU, 0, 0), vel=(0, 29780, 0), mass=d3x.constants.M_EARTH)
-    world.move_to_center_of_mass()
-
-    with Viewer(world, show_fps=True) as viewer:
-        viewer.print_controls()
+    system = solar_system()
+    with Viewer(system.world, names=system.names, radii=system.radii,
+                epoch=system.epoch) as viewer:
         while viewer.running:
-            if not viewer.paused:
-                d3x.integrate(world, d3x.constants.DAY * viewer.time_scale)
+            viewer.advance()  # real time x viewer.sim.rate (Speed buttons); honours pause
             viewer.update()
+
+Overlay panels (F1 or Tab hides them): Simulation (pause, step, reset, real-time speed
+presets from 1x to 1 yr/s, integrator, tolerance, graphics toggles), Bodies (select, add a
+moon or planet), System (date, energy budget, conservation, performance) and Selected (mass,
+orbit, Hill sphere; mass/speed/delete sandbox tools). ``viewer.sim`` is the SimController
+behind them. ``viewer.advance(seconds_per_frame)`` instead uses a fixed simulated time per
+frame (times ``viewer.time_scale``), independent of the frame rate.
 """
 
 import time
@@ -25,6 +28,15 @@ import glfw
 import numpy as np
 
 from .camera import Camera
+from .controller import (
+    INTEGRATORS,
+    RATE_PRESETS,
+    TIME_SCALE_LIMITS,
+    SimController,
+    format_rate,
+)
+from .overlay import Overlay
+from .panels import draw_panels, format_sci, format_sim_time
 from .renderer import Renderer
 from .trail import TrailBuffer
 from .window import Window
@@ -32,244 +44,299 @@ from .window import Window
 if TYPE_CHECKING:
     from d3x import World
 
-__all__ = ["Viewer", "format_sim_time", "CONTROLS"]
+__all__ = [
+    "Viewer",
+    "SimController",
+    "format_sim_time",
+    "format_sci",
+    "format_rate",
+    "CONTROLS",
+    "INTEGRATORS",
+    "RATE_PRESETS",
+    "TIME_SCALE_LIMITS",
+]
 
 CONTROLS = """Controls:
   Left drag       Orbit camera
   Right/Mid drag  Pan (or Ctrl + left drag)
-  Scroll          Zoom
+  Scroll          Zoom (all the way from a moon's orbit to the whole system)
   Click body      Select & track (1-9 also select, 0/Backspace deselect)
-  [ / ]           Slower / faster simulation (halve / double viewer.time_scale)
-  Space           Pause
-  C               Clear trails
-  G / A           Toggle grid / axes
-  R               Reset view
-  H               Print these controls
-  Esc             Exit"""
-
-TIME_SCALE_LIMITS = (1.0 / 64.0, 1024.0)
-
-
-def format_sim_time(seconds: float) -> str:
-    """Human-readable simulation time: '5.0 h', '12.3 days', '4.20 years'."""
-    days = seconds / 86400.0
-    if abs(days) < 2:
-        return f"{seconds / 3600.0:.1f} h"
-    if abs(days) < 2 * 365.25:
-        return f"{days:.1f} days"
-    return f"{days / 365.25:.2f} years"
+  Z               Zoom to the selected body's system
+  Space           Pause / resume        N    Single step (while paused)
+  [ / ]           Slower / faster       F5   Reset simulation
+  M               Add a moon to the selected body (a planet if none is selected)
+  Del / X         Delete the selected body
+  C               Clear trails          T    Toggle trails
+  G / A           Toggle grid / axes    R    Reset view
+  F1 or Tab       Show / hide the panels
+  H               Print these controls  Esc  Exit"""
 
 
 class Viewer:
-    """Real-time 3D viewer for orbital simulations.
+    """Real-time 3D viewer and sandbox for orbital simulations.
 
     Args:
         world: The simulation World to visualize
-        width: Window width in pixels
-        height: Window height in pixels
+        width, height: Window size in pixels
         title: Window title
         trail_length: Number of position samples to keep for trails
         auto_scale: Automatically scale view to fit simulation
-        show_fps: Display FPS and simulation time in the window title
+        show_fps: Also show FPS and simulation time in the window title
+        names: Body names in index order (for the panels)
+        radii: Physical radii [m] (for collisions; derived from mass if missing)
+        epoch: ISO date of world.time == 0, to show a calendar date (e.g. System.epoch)
+        integrator: Integrator used by advance(): "dopri", "rk4" or "leapfrog"
+        tol: Tolerance for "dopri"
+        fixed_dt: Largest step for "rk4"/"leapfrog" [s] (None: 16 steps per frame)
+        rate: Initial real-time rate, simulated seconds per real second (1.0 = real time)
+        collisions: Merge bodies whose spheres touch (mass and momentum conserved)
+        show_ui: Start with the panels visible
     """
 
     def __init__(
         self,
         world: "World",
-        width: int = 1280,
-        height: int = 720,
+        width: int = 1600,
+        height: int = 900,
         title: str = "D3X Orbital Viewer",
-        trail_length: int = 500,
+        trail_length: int = 600,
         auto_scale: bool = True,
         show_fps: bool = False,
+        names: list[str] | None = None,
+        radii: list[float] | None = None,
+        epoch: str | None = None,
+        integrator: str = "dopri",
+        tol: float = 1e-9,
+        fixed_dt: float | None = None,
+        rate: float = 86400.0,
+        collisions: bool = True,
+        show_ui: bool = True,
     ):
         self.world = world
+        self.epoch = epoch
         self.auto_scale = auto_scale
-        self._paused = False
+        self.sim = SimController(
+            world,
+            integrator=integrator,
+            tol=tol,
+            fixed_dt=fixed_dt,
+            names=names,
+            radii=radii,
+            rate=rate,
+            collisions=collisions,
+        )
         self._scale = 1.0
         self._base_title = title
         self._show_fps = show_fps
-        self._selected_body: int | None = None  # Currently selected/tracked body
-        self._time_scale = 1.0
 
-        # Create window
         self.window = Window(width, height, title)
         # Camera looking down at XY orbital plane from above
         self.camera = Camera(distance=12.0, pitch=1.0, yaw=0.3)
         self.camera.aspect = width / height
         self.window.camera = self.camera
 
-        # GPU buffers are sized once; leave room for the bodies the world already has.
-        self._max_bodies = max(64, world.count)
+        # GPU buffers are sized once; leave room for bodies added in the sandbox.
+        self._max_bodies = max(256, 2 * world.count)
         self._warned_capacity = False
-
-        # Create renderer
         self.renderer = Renderer(self.window.ctx, max_bodies=self._max_bodies)
         self.window.on_resize(self._on_resize)
-
-        # Create trail buffer
         self.trail_buffer = TrailBuffer(max_bodies=self._max_bodies, trail_length=trail_length)
+        self._bodies_seen: tuple[str, ...] = tuple(self.sim.names)
 
-        # Register callbacks
+        # GUI overlay (gets mouse input first when the cursor is over a panel)
+        self.ui = Overlay(self.window.ctx, scale=self.window.pixel_ratio())
+        self.ui.visible = show_ui
+        self.window.ui = self.ui
+
         self.window.on_key(self._on_key)
         self.window.on_click(self._on_click)
 
-        # Timing
+        # Timing and slowly-updated readouts (refreshed every 250 ms)
         self._last_time = time.perf_counter()
         self._frame_count = 0
         self._fps = 0.0
+        self._energy_drift = 0.0
+        self.stats: dict[str, float] = {}
+        self._refresh_stats()
         self._scale_initialized = False
+
+    # -- simulation ----------------------------------------------------------------------------
+
+    def advance(self, seconds_per_frame: float | None = None) -> bool:
+        """Advance one frame with the selected integrator; does nothing while paused.
+
+        No argument: real time x ``sim.rate`` (the Speed buttons). With ``seconds_per_frame``:
+        that much simulated time x ``time_scale`` per frame. Returns whether it ran.
+        """
+        return self.sim.advance(seconds_per_frame)
+
+    def reset_simulation(self) -> None:
+        """Back to the state the viewer was created with, including deleted/added bodies."""
+        self.sim.reset()
+        self.trail_buffer.clear()
+
+    @property
+    def paused(self) -> bool:
+        """Whether the simulation is paused (Space or the Pause button)."""
+        return self.sim.paused
+
+    @paused.setter
+    def paused(self, value: bool) -> None:
+        self.sim.paused = value
+
+    @property
+    def time_scale(self) -> float:
+        """Multiplier for advance(seconds_per_frame); [ and ] change it in that mode."""
+        return self.sim.time_scale
+
+    @time_scale.setter
+    def time_scale(self, value: float) -> None:
+        self.sim.time_scale = value
+
+    @property
+    def names(self) -> list[str]:
+        return self.sim.names
+
+    # -- input ---------------------------------------------------------------------------------
 
     def _on_resize(self, width: int, height: int) -> None:
         self.renderer.resize(width, height)
         self.camera.aspect = width / max(height, 1)
 
     def _on_click(self, x: float, y: float, button: int) -> None:
-        """Handle mouse click for body selection."""
-        if button != 0:  # Left click only
-            return
-
-        # Pick body under cursor
-        picked = self._pick_body(x, y)
-        if picked is not None:
-            self._selected_body = picked
-        else:
-            # Click on empty space deselects
-            self._selected_body = None
+        """Left click selects the body under the cursor (empty space deselects)."""
+        if button == 0:
+            self.sim.selected = self._pick_body(x, y)
 
     def _pick_body(self, screen_x: float, screen_y: float) -> int | None:
-        """Find which body (if any) is under the screen coordinates."""
+        """Find which body (if any) is under the cursor (window coordinates)."""
         if self.world.count == 0:
             return None
 
-        width, height = self.window.width, self.window.height
-
-        # Normalized device coordinates (-1 to 1)
+        # Mouse positions are in window units, which differ from framebuffer pixels on HiDPI
+        width, height = self.window.window_size()
         ndc_x = (2.0 * screen_x / width) - 1.0
         ndc_y = 1.0 - (2.0 * screen_y / height)  # Flip Y
 
         view_proj = self.camera.view_projection_matrix()
+        n = self.world.count
+        points = np.column_stack(
+            [
+                np.asarray(self.world.px) * self._scale,
+                np.asarray(self.world.py_) * self._scale,
+                np.asarray(self.world.pz) * self._scale,
+                np.ones(n),
+            ]
+        ).astype(np.float32)
+        clip = points @ view_proj.T
+        in_front = clip[:, 3] > 0
+        ndc = clip[:, :2] / np.where(in_front, clip[:, 3], 1.0)[:, None]
+        dist = np.hypot(ndc[:, 0] - ndc_x, ndc[:, 1] - ndc_y)
+        dist[~in_front] = np.inf
 
-        best_idx = None
-        best_dist = float("inf")
-        pick_radius = 0.05  # NDC radius for picking tolerance
-
-        for i in range(self.world.count):
-            # Get body position in world space
-            pos = np.array(
-                [
-                    self.world.px[i] * self._scale,
-                    self.world.py_[i] * self._scale,
-                    self.world.pz[i] * self._scale,
-                    1.0,
-                ],
-                dtype=np.float32,
-            )
-
-            # Project to clip space
-            clip = view_proj @ pos
-            if clip[3] <= 0:  # Behind camera
-                continue
-
-            # To NDC
-            ndc = clip[:2] / clip[3]
-
-            # Distance in NDC space
-            dist = np.sqrt((ndc[0] - ndc_x) ** 2 + (ndc[1] - ndc_y) ** 2)
-
-            if dist < pick_radius and dist < best_dist:
-                best_dist = dist
-                best_idx = i
-
-        return best_idx
+        pick_radius = 0.04  # NDC radius for picking tolerance
+        best = int(np.argmin(dist))
+        return best if dist[best] < pick_radius else None
 
     @property
     def selected_body(self) -> int | None:
-        """Index of currently selected body, or None."""
-        return self._selected_body
+        """Index of the selected (tracked) body, or None."""
+        return self.sim.selected
 
     @selected_body.setter
     def selected_body(self, idx: int | None) -> None:
-        """Set selected body by index."""
         if idx is None or 0 <= idx < self.world.count:
-            self._selected_body = idx
+            self.sim.selected = idx
 
     def _on_key(self, key: int) -> None:
+        r, sim = self.renderer, self.sim
         if key == glfw.KEY_ESCAPE:
             self.window.should_close = True
         elif key == glfw.KEY_R:
-            self.camera.reset()
-            self._scale_initialized = False  # Recalculate scale on reset
+            self.reset_view()
         elif key == glfw.KEY_G:
-            self.renderer.show_grid = not self.renderer.show_grid
+            r.show_grid = not r.show_grid
         elif key == glfw.KEY_A:
-            self.renderer.show_axes = not self.renderer.show_axes
+            r.show_axes = not r.show_axes
+        elif key == glfw.KEY_T:
+            r.show_trails = not r.show_trails
         elif key == glfw.KEY_SPACE:
-            self._paused = not self._paused
+            sim.toggle_pause()
+        elif key == glfw.KEY_N:
+            sim.request_step()
+        elif key == glfw.KEY_F5:
+            self.reset_simulation()
+        elif key == glfw.KEY_M:
+            sim.add_moon()
+        elif key in (glfw.KEY_DELETE, glfw.KEY_X) and sim.selected is not None:
+            sim.remove(sim.selected)
+        elif key == glfw.KEY_Z and sim.selected is not None:
+            self.zoom_to(sim.selected)
         elif key == glfw.KEY_C:
             self.trail_buffer.clear()
         elif key in (glfw.KEY_RIGHT_BRACKET, glfw.KEY_EQUAL, glfw.KEY_KP_ADD):
-            self.time_scale *= 2.0
+            sim.faster()
         elif key in (glfw.KEY_LEFT_BRACKET, glfw.KEY_MINUS, glfw.KEY_KP_SUBTRACT):
-            self.time_scale /= 2.0
+            sim.slower()
+        elif key in (glfw.KEY_F1, glfw.KEY_TAB):
+            self.ui.visible = not self.ui.visible
         elif key == glfw.KEY_H:
             self.print_controls()
-        # Select body 1-9
         elif glfw.KEY_1 <= key <= glfw.KEY_9:
             body_idx = key - glfw.KEY_1
             if body_idx < self.world.count:
-                self._selected_body = body_idx
-        # Deselect with 0 or Backspace
+                sim.selected = body_idx
         elif key in (glfw.KEY_0, glfw.KEY_BACKSPACE):
-            self._selected_body = None
+            sim.selected = None
+
+    # -- camera ----------------------------------------------------------------------------------
+
+    def reset_view(self) -> None:
+        """Reset the camera and re-fit the scale to the current positions."""
+        self.camera.reset()
+        self._scale_initialized = False
+
+    def zoom_to(self, i: int) -> None:
+        """Select body i and zoom so its moons (or its neighbourhood) fill the view."""
+        w, sim = self.world, self.sim
+        if not 0 <= i < w.count:
+            return
+        sim.selected = i
+        pos = np.column_stack([w.px, w.py_, w.pz])
+        moons = [k for k in range(w.count) if k != i and sim.primary(k) == i]
+        if moons:
+            size = 1.3 * float(np.max(np.linalg.norm(pos[moons] - pos[i], axis=1)))
+        else:
+            j = sim.primary(i)
+            if j is None:
+                size = float(np.max(np.linalg.norm(pos - pos[i], axis=1)))
+            else:
+                size = 0.15 * float(np.linalg.norm(pos[i] - pos[j]))
+        size = max(size, 10.0 * sim.radii[i])
+        self.camera.focus(pos[i] * self._scale, distance=3.0 * size * self._scale)
+
+    def body_name(self, i: int) -> str:
+        return self.sim.name(i)
 
     def _update_scale(self) -> None:
         """Calculate scale factor to fit simulation in view."""
         if not self.auto_scale or self.world.count == 0:
             return
-
-        # Find maximum extent
-        px = np.array(self.world.px)
-        py = np.array(self.world.py_)
-        pz = np.array(self.world.pz)
-
-        max_extent = max(
-            np.abs(px).max() if len(px) > 0 else 1.0,
-            np.abs(py).max() if len(py) > 0 else 1.0,
-            np.abs(pz).max() if len(pz) > 0 else 1.0,
+        extent = max(
+            float(np.abs(self.world.px).max()),
+            float(np.abs(self.world.py_).max()),
+            float(np.abs(self.world.pz).max()),
             1.0,
         )
-
         # Scale to fit in view (normalized to ~4 units radius)
-        self._scale = 4.0 / max_extent
+        self._scale = 4.0 / extent
+
+    # -- misc ----------------------------------------------------------------------------------
 
     @property
     def running(self) -> bool:
         """Check if viewer is still running."""
         return not self.window.should_close
-
-    @property
-    def paused(self) -> bool:
-        """Check if simulation is paused."""
-        return self._paused
-
-    @paused.setter
-    def paused(self, value: bool) -> None:
-        self._paused = value
-
-    @property
-    def time_scale(self) -> float:
-        """Speed multiplier the user controls with [ and ] (1.0 at start).
-
-        The viewer does not step the simulation; multiply your per-frame simulated time by
-        this, e.g. ``d3x.integrate(world, seconds_per_frame * viewer.time_scale)``.
-        """
-        return self._time_scale
-
-    @time_scale.setter
-    def time_scale(self, value: float) -> None:
-        lo, hi = TIME_SCALE_LIMITS
-        self._time_scale = min(max(float(value), lo), hi)
 
     @staticmethod
     def print_controls() -> None:
@@ -281,82 +348,100 @@ class Viewer:
         """Current frames per second."""
         return self._fps
 
-    def update(self) -> None:
-        """Update display - call once per simulation step."""
-        # 1. Process window events
-        self.window.poll_events()
+    @property
+    def energy_drift(self) -> float:
+        """Integration energy error since the start (refreshed every 250 ms)."""
+        return self._energy_drift
 
+    def _refresh_stats(self) -> None:
+        """System-wide numbers for the panels (O(n²), so not every frame)."""
+        w = self.world
+        ke, pe = w.kinetic_energy(), w.potential_energy()
+        lx, ly, lz = tuple(w.angular_momentum())
+        self.stats = {
+            "kinetic": ke,
+            "potential": pe,
+            "total": ke + pe,
+            "virial": 2 * ke / abs(pe) if pe else 0.0,
+            "angular_momentum": float(np.sqrt(lx * lx + ly * ly + lz * lz)),
+            "mass": w.total_mass(),
+        }
+        self._energy_drift = self.sim.energy_drift()
+
+    def update(self) -> None:
+        """Process input and draw one frame. Call once per frame."""
+        self.window.poll_events()
         if not self.running:
             return
 
-        # 2. Logic & Scaling
         if not self._scale_initialized:
             self._update_scale()
             self._scale_initialized = True
 
+        # Trails are stored per body index: start over when bodies were added/removed/merged
+        bodies = tuple(self.sim.names)
+        if bodies != self._bodies_seen:
+            self.trail_buffer.clear()
+            self._bodies_seen = bodies
         self.trail_buffer.push(self.world)
 
-        # 3. Camera Tracking
-        if self._selected_body is not None and self._selected_body < self.world.count:
+        # Camera tracking
+        selected = self.sim.selected
+        if selected is not None and selected < self.world.count:
             target_pos = np.array(
-                [
-                    self.world.px[self._selected_body] * self._scale,
-                    self.world.py_[self._selected_body] * self._scale,
-                    self.world.pz[self._selected_body] * self._scale,
-                ],
+                [self.world.px[selected], self.world.py_[selected], self.world.pz[selected]],
                 dtype=np.float32,
             )
-            self.camera.target += (target_pos - self.camera.target) * 0.15
-
+            self.camera.target += (target_pos * self._scale - self.camera.target) * 0.15
         self.camera.update()
 
-        # 4. Prepare & Update GPU Buffers
+        # GPU buffers
         n = min(self.world.count, self._max_bodies)
         if self.world.count > self._max_bodies and not self._warned_capacity:
             warnings.warn(
-                f"Viewer was created for {self._max_bodies} bodies; drawing only the first "
-                f"{self._max_bodies} of {self.world.count}. Create the Viewer after adding bodies.",
+                f"Viewer has room for {self._max_bodies} bodies; drawing only the first "
+                f"{self._max_bodies} of {self.world.count}.",
                 stacklevel=2,
             )
             self._warned_capacity = True
         if n > 0:
-            positions = np.column_stack(
-                [
-                    self.world.px[:n],
-                    self.world.py_[:n],
-                    self.world.pz[:n],
-                ]
-            )
+            positions = np.column_stack([self.world.px[:n], self.world.py_[:n], self.world.pz[:n]])
             self.renderer.update_bodies(
                 positions,
                 np.array(self.world.mass[:n]),
                 scale=self._scale,
-                selected=self._selected_body,
+                selected=selected,
             )
             self.renderer.update_trails(self.trail_buffer, n, scale=self._scale)
+        else:
+            self.renderer.body_count = 0
+            self.renderer.trail_vertex_count = 0
 
-        # 5. Render Scene
         self.renderer.render(self.camera)
 
-        # 6. Overlay & FPS logic
+        # Slow readouts
         self._frame_count += 1
         now = time.perf_counter()
-        dt = now - self._last_time
-
-        # Update FPS calculation every 250ms
-        if dt >= 0.25:
-            self._fps = self._frame_count / dt
+        elapsed = now - self._last_time
+        if elapsed >= 0.25:
+            self._fps = self._frame_count / elapsed
             self._frame_count = 0
             self._last_time = now
+            self._refresh_stats()
             if self._show_fps:
-                speed = f"  |  speed x{self._time_scale:g}" if self._time_scale != 1.0 else ""
                 self.window.set_title(
                     f"{self._base_title}  |  {self._fps:.0f} fps  |  "
-                    f"t = {format_sim_time(self.world.time)}{speed}"
-                    + ("  (paused)" if self._paused else "")
+                    f"t = {format_sim_time(self.world.time)}  |  {self.sim.speed_label()}"
+                    + ("  (paused)" if self.paused else "")
                 )
 
-        # 7. Finalize frame
+        # Overlay last, on top of the scene
+        w, h = self.window.window_size()
+        self.ui.begin_frame(w, h)
+        if self.ui.visible:
+            draw_panels(self)
+        self.ui.end_frame()
+
         self.window.swap_buffers()
 
     def close(self) -> None:
