@@ -58,7 +58,7 @@ def format_sci(value: float, unit: str = "", digits: int = 4) -> str:
         return f"{value:.{digits}g} {unit}".strip()
     exp = math.floor(math.log10(abs(value)))
     mant = value / 10.0**exp
-    if abs(mant) >= 9.9995:  # rounding pushed it to 10.000
+    if round(abs(mant), digits - 1) >= 10.0:  # rounding would print 10.0...
         mant, exp = mant / 10.0, exp + 1
     return f"{mant:.{digits - 1}f}·10^{exp} {unit}".strip()
 
@@ -243,12 +243,14 @@ def _selected_panel(viewer: Viewer) -> None:
             p.value("Surface g", f"{G * m / radius**2:.3g} m/s^2")
 
         j = sim.primary(i)
+        dist = 0.0
         if j is not None:
+            dist = math.dist((w.px[i], w.py_[i], w.pz[i]), (w.px[j], w.py_[j], w.pz[j]))
+        if j is not None and dist > 0:  # coincident bodies (collisions off) have no orbit
             mj = float(w.mass[j])
             pj = np.array([w.px[j], w.py_[j], w.pz[j]])
             vj = np.array([w.vx[j], w.vy[j], w.vz[j]])
             r_rel, v_rel = pos - pj, vel - vj
-            dist = float(np.linalg.norm(r_rel))
             el = orbital_elements(r_rel, v_rel, G * (m + mj))
             p.label(f"Orbit around {sim.name(j)}", TITLE)
             p.value("Distance", format_quantity(dist, "m"))

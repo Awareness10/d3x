@@ -225,3 +225,45 @@ def test_remove_body_binding():
     assert list(w.mass) == [2.0, 3.0]
     with pytest.raises(IndexError):
         w.remove_body(5)
+
+
+class TestReviewFindings:
+    @pytest.mark.parametrize("integrator", ["dopri", "rk4", "leapfrog"])
+    def test_head_on_collision_merges_with_every_integrator(self, integrator):
+        """Review: a minimum chunk let fixed-step integrators tunnel through each other."""
+        w = d3x.World()
+        w.add_body(pos=(-5e7, 0, 0), vel=(1.5e4, 0, 0), mass=5.97e24)
+        w.add_body(pos=(5e7, 0, 0), vel=(-1.5e4, 0, 0), mass=5.97e24)
+        w.add_body(pos=(0, 3e9, 0), vel=(0, 0, 0), mass=1e20)  # a bystander
+        # Default fixed step (16 per chunk): contact-limited chunks refine it near impact,
+        # where the dynamical time is ~70 s.
+        sim = SimController(w, integrator=integrator, radii=[1e6, 1e6, 1e5])
+        for _ in range(40):
+            sim.advance(1e5)
+        assert sim.collisions_merged == 1 and w.count == 2
+        # Integration error through the infall, by method order (leapfrog is 2nd order)
+        assert sim.energy_drift() < {"dopri": 1e-8, "rk4": 1e-6, "leapfrog": 1e-3}[integrator]
+        assert abs(w.vx[0]) < 1.0  # equal and opposite: the merged body is at rest
+
+    def test_added_moon_with_lunar_mass_orbits_its_host(self, sim):
+        """Review: an added moon of exactly M_MOON was assigned the real Moon as primary."""
+        earth = idx(sim, "Earth")
+        new = sim.add_moon(earth, mass=d3x.constants.M_MOON)
+        assert sim.primary(new) == earth
+
+    def test_truncated_frame_reports_time_actually_advanced(self):
+        w = d3x.World()
+        w.add_body(pos=(0, 0, 0), vel=(0, 0, 0), mass=1e20)
+        w.add_body(pos=(1.0, 0, 0), vel=(0, 0, 0), mass=1e20)
+        sim = SimController(w, collisions=False)
+        sim.advance(1e6)
+        assert sim.paused
+        assert sim.last_frame_time < 1e6  # not the full frame that was requested
+
+    def test_parabolic_orbit(self):
+        el = orbital_elements([1.0, 0, 0], [0, math.sqrt(2.0), 0], 1.0)
+        assert el.semi_major_axis == math.inf and not el.bound
+
+    def test_format_sci_rounding_for_any_digit_count(self):
+        assert format_sci(9.9999e9, "/s", 3) == "1.00·10^10 /s"
+        assert format_sci(9.94e9, "/s", 3) == "9.94·10^9 /s"

@@ -153,13 +153,15 @@ def orbital_elements(r, v, mu: float) -> OrbitalElements:
     r = np.asarray(r, dtype=float)
     v = np.asarray(v, dtype=float)
     rn = float(np.linalg.norm(r))
+    if rn == 0.0:
+        raise ValueError("orbital_elements: zero separation")
     energy = 0.5 * float(v @ v) - mu / rn
     h = np.cross(r, v)
     hn = float(np.linalg.norm(h))
     e_vec = np.cross(v, h) / mu - r / rn
     e = float(np.linalg.norm(e_vec))
     inclination = math.acos(max(-1.0, min(1.0, h[2] / hn))) if hn > 0 else 0.0
-    if abs(energy) < 1e-300:  # parabolic
+    if abs(energy) < 1e-12 * mu / rn:  # parabolic (relative to the potential energy)
         a, period, apo = math.inf, math.inf, math.inf
     else:
         a = -mu / (2 * energy)

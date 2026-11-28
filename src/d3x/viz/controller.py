@@ -51,6 +51,8 @@ RATE_PRESETS = (
 )
 RATE_LIMITS = (1.0 / 16.0, 10 * 365.25 * _DAY)
 MAX_FRAME_WALL_TIME = 0.1  # [s] longer gaps (window dragged, debugger) are not caught up
+CONTACT_TOLERANCE = 1e-6  # spheres closer than (1 + this) x touching count as touching
+MAX_CHUNKS_PER_FRAME = 10_000  # collision sub-steps per frame before giving up on exactness
 
 _DENSITY_ROCK = 3000.0  # [kg/m³] for radii of bodies added without one
 _STATE = ("px", "py_", "pz", "vx", "vy", "vz", "mass")
@@ -63,6 +65,7 @@ class _Snapshot:
     softening: float
     names: list[str]
     radii: list[float]
+    colors: list
 
 
 def radius_from_mass(mass: float, density: float = _DENSITY_ROCK) -> float:
@@ -102,6 +105,7 @@ class SimController:
         fixed_dt: float | None = None,
         names: list[str] | None = None,
         radii: list[float] | None = None,
+        colors: list | None = None,
         rate: float = _DAY,
         collisions: bool = True,
     ):
@@ -116,6 +120,8 @@ class SimController:
 
         self.names = list(names or [])
         self.radii = list(radii or [])
+        self.colors: list = list(colors or [])  # display RGB per body; None = palette
+        self.version = 0  # bumped whenever bodies are added, removed, merged or reset
         self._sync_metadata()
 
         # Stats of the last advanced frame
@@ -194,8 +200,11 @@ class SimController:
             self.names.append(f"Body {len(self.names) + 1}")
         while len(self.radii) < n:
             self.radii.append(radius_from_mass(float(self.world.mass[len(self.radii)])))
+        while len(self.colors) < n:
+            self.colors.append(None)
         del self.names[n:]
         del self.radii[n:]
+        del self.colors[n:]
 
     def name(self, i: int) -> str:
         return self.names[i] if 0 <= i < len(self.names) else f"Body {i + 1}"
@@ -221,7 +230,9 @@ class SimController:
         pos = np.column_stack([w.px, w.py_, w.pz])
         vel = np.column_stack([w.vx, w.vy, w.vz])
         d2 = np.sum((pos - pos[i]) ** 2, axis=1)
-        heavier = (m > m[i]) & (d2 > 0)
+        # Relative margin: a moon added with M_MOON must not "orbit" the real Moon, whose mass
+        # equals it up to rounding.
+        heavier = (m > m[i] * (1.0 + 1e-9)) & (d2 > 0)
         if not heavier.any():
             return None
         d = np.sqrt(np.where(heavier, d2, 1.0))
@@ -280,8 +291,10 @@ class SimController:
             add_circular_orbit(w, host, radius=radius, mass=mass, phase=phase)
             self.names.append(new_name)
             self.radii.append(radius_from_mass(mass))
+            self.colors.append(None)
 
         self._edit(act)
+        self.version += 1
         self.selected = w.count - 1
         self.message = f"Added {new_name}"
         return self.selected
@@ -325,8 +338,10 @@ class SimController:
             self.world.remove_body(i)
             del self.names[i]
             del self.radii[i]
+            del self.colors[i]
 
         self._edit(act)
+        self.version += 1
         self._shift_selection(i)
         self.message = f"Removed {name}"
 
@@ -347,7 +362,7 @@ class SimController:
             r = np.asarray(self.radii)
             d = np.linalg.norm(pos[:, None, :] - pos[None, :, :], axis=2)
             np.fill_diagonal(d, np.inf)
-            overlap = d - (r[:, None] + r[None, :])
+            overlap = d - (r[:, None] + r[None, :]) * (1.0 + CONTACT_TOLERANCE)
             i, j = (int(k) for k in np.unravel_index(np.argmin(overlap), overlap.shape))
             if overlap[i, j] >= 0:
                 return
@@ -356,6 +371,7 @@ class SimController:
             # The heat of the collision is physics, not integration error: _edit moves the
             # energy reference by it.
             self._edit(functools.partial(self._merge_pair, keep, gone))
+            self.version += 1
             self._shift_selection(gone, keep if keep < gone else keep - 1)
             self.message = msg
             self.collisions_merged += 1
@@ -375,6 +391,7 @@ class SimController:
         w.remove_body(gone)
         del self.names[gone]
         del self.radii[gone]
+        del self.colors[gone]
 
     # -- state ---------------------------------------------------------------------------------
 
@@ -387,6 +404,7 @@ class SimController:
             softening=w.softening,
             names=list(self.names),
             radii=list(self.radii),
+            colors=list(self.colors),
         )
         self.energy_reference = w.total_energy()
         self.initial_energy = self.energy_reference
@@ -409,7 +427,8 @@ class SimController:
             )
         w.time = s.time
         w.softening = s.softening
-        self.names, self.radii = list(s.names), list(s.radii)
+        self.names, self.radii, self.colors = list(s.names), list(s.radii), list(s.colors)
+        self.version += 1
         self.energy_reference = self.initial_energy
         self._energy_scale = w.kinetic_energy() + abs(w.potential_energy())
         self.collisions_merged = 0
@@ -455,6 +474,7 @@ class SimController:
             return False
 
         t0 = time.perf_counter()
+        sim_t0 = self.world.time
         try:
             self._advance_with_collisions(frame_time)
         except (RuntimeError, ValueError) as exc:
@@ -469,9 +489,10 @@ class SimController:
                 self.paused = True
                 return False
         self.last_wall_ms = (time.perf_counter() - t0) * 1e3
-        self.last_frame_time = frame_time
+        # What was actually advanced (less than frame_time if a collision ended the frame)
+        self.last_frame_time = self.world.time - sim_t0
         if self.realtime and wall > 0:
-            self.achieved_rate += 0.1 * (frame_time / wall - self.achieved_rate)
+            self.achieved_rate += 0.1 * (self.last_frame_time / wall - self.achieved_rate)
         return True
 
     def _advance_with_collisions(self, frame_time: float) -> None:
@@ -479,12 +500,17 @@ class SimController:
         bodies at first contact (not deep inside each other near the point-mass singularity).
         Without close pairs the whole frame is one chunk."""
         remaining = frame_time
-        steps = evals = 0
+        steps = evals = chunks = 0
         while remaining > 0:
             chunk = remaining
             if self.collisions:
                 self._merge_collisions()
-                chunk = min(remaining, max(self._time_to_contact(), frame_time / 1000.0))
+                # Never step past the earliest possible contact: fixed-step integrators would
+                # tunnel through each other. Chunks shrink geometrically as a pair closes in;
+                # CONTACT_TOLERANCE turns that into a merge, and the cap bounds the frame cost.
+                if chunks < MAX_CHUNKS_PER_FRAME:
+                    chunk = min(remaining, max(self._time_to_contact(), 1e-12 * frame_time))
+                chunks += 1
             self._integrate(chunk)
             steps += self.last_steps
             evals += self.last_gravity_evaluations
