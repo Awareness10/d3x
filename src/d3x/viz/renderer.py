@@ -43,6 +43,13 @@ BODY_COLORS = [
 ]
 
 
+def body_color(i: int, colors=None) -> tuple[float, float, float]:
+    """Colour of body i: colors[i] if given (and not None), else the palette."""
+    if colors is not None and i < len(colors) and colors[i] is not None:
+        return tuple(colors[i])
+    return BODY_COLORS[i % len(BODY_COLORS)]
+
+
 class Renderer:
     """ModernGL renderer managing GPU resources and draw calls."""
 
@@ -293,6 +300,7 @@ class Renderer:
         masses: np.ndarray,
         scale: float = 1.0,
         selected: int | None = None,
+        colors=None,
     ) -> None:
         """Update body positions and sizes on GPU.
 
@@ -312,15 +320,15 @@ class Renderer:
         self.body_pos_vbo.write(scaled_pos.tobytes())
 
         # Colors (cycle through palette, brighten selected)
-        colors = np.zeros((n, 3), dtype=np.float32)
+        rgb = np.zeros((n, 3), dtype=np.float32)
         for i in range(n):
-            base_color = BODY_COLORS[i % len(BODY_COLORS)]
+            base_color = body_color(i, colors)
             if i == selected:
                 # Brighten selected body
-                colors[i] = np.clip(np.array(base_color) * 1.5, 0.0, 1.0)
+                rgb[i] = np.clip(np.array(base_color) * 1.5, 0.0, 1.0)
             else:
-                colors[i] = base_color
-        self.body_color_vbo.write(colors.tobytes())
+                rgb[i] = base_color
+        self.body_color_vbo.write(rgb.tobytes())
 
         # Sizes based on log(mass) - normalized, view-relative (not world-scaled)
         log_masses = np.log10(np.maximum(masses, 1.0))
@@ -345,6 +353,7 @@ class Renderer:
         trail_buffer: TrailBuffer,
         num_bodies: int,
         scale: float = 1.0,
+        colors=None,
     ) -> None:
         """Update trail geometry on GPU."""
         vertices, ages = trail_buffer.get_all_trails_interleaved(num_bodies)
@@ -358,11 +367,11 @@ class Renderer:
 
         # Create colors matching bodies
         points_per_body = len(ages) // num_bodies if num_bodies > 0 else 0
-        colors = np.zeros((len(vertices), 3), dtype=np.float32)
+        vertex_colors = np.zeros((len(vertices), 3), dtype=np.float32)
         for b in range(num_bodies):
             start = b * points_per_body
             end = start + points_per_body
-            colors[start:end] = BODY_COLORS[b % len(BODY_COLORS)]
+            vertex_colors[start:end] = body_color(b, colors)
 
         # Recreate buffers if needed (or write)
         byte_size = vertices.nbytes
@@ -374,7 +383,7 @@ class Renderer:
 
             self.trail_vbo = self.ctx.buffer(vertices.tobytes())
             self.trail_age_vbo = self.ctx.buffer(ages.tobytes())
-            self.trail_color_vbo = self.ctx.buffer(colors.tobytes())
+            self.trail_color_vbo = self.ctx.buffer(vertex_colors.tobytes())
 
             self.trail_vao = self.ctx.vertex_array(
                 self.trail_prog,
@@ -387,7 +396,7 @@ class Renderer:
         else:
             self.trail_vbo.write(vertices.tobytes())
             self.trail_age_vbo.write(ages.tobytes())
-            self.trail_color_vbo.write(colors.tobytes())
+            self.trail_color_vbo.write(vertex_colors.tobytes())
 
         self.trail_vertex_count = len(vertices)
         self.trail_points_per_body = points_per_body

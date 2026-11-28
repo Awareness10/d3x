@@ -204,46 +204,24 @@ class TestOverlay:
         assert not ui.wants_mouse(50, 30)
 
     def test_full_panels_render(self, gl):
-        """The real panel layout against a live solar system, offscreen."""
-        from d3x.viz.overlay import Overlay
-        from d3x.viz.panels import draw_panels
+        """The real viewer scene and panels (OffscreenViewer) on a live solar system."""
+        from d3x.systems import solar_system
+        from d3x.viz import OffscreenViewer
 
-        ctx, fbo = gl
-        v = fake_viewer(ctx, Overlay(ctx))
-        v.sim.selected = v.sim.names.index("Jupiter")
+        ctx, _ = gl
+        s = solar_system()
+        v = OffscreenViewer(
+            s.world, 320, 180, names=s.names, radii=s.radii, colors=s.colors, epoch=s.epoch,
+            ctx=ctx,
+        )  # fmt: skip
+        v.zoom_to(s.names.index("Jupiter"), instant=True)
         v.sim.error = "integrate: step size underflow at t = 0 s (bodies too close?)"
-        for _ in range(2):  # second frame places the bottom-anchored panel
-            v.ui.begin_frame(160, 120)
-            draw_panels(v)
-            v.ui.end_frame()
-        pixels = np.frombuffer(fbo.read(), dtype=np.uint8)
-        assert pixels.max() > 0
-
-
-def fake_viewer(ctx, ui):
-    """Just enough of a Viewer for panels.draw_panels(), without a window."""
-    import types
-
-    from d3x.systems import solar_system
-    from d3x.viz import SimController
-    from d3x.viz.renderer import Renderer
-
-    system = solar_system()
-    v = types.SimpleNamespace(
-        world=system.world,
-        sim=SimController(system.world, names=system.names, radii=system.radii),
-        renderer=Renderer(ctx, 32),
-        ui=ui,
-        trail_buffer=TrailBuffer(32, 10),
-        fps=60.0,
-        energy_drift=1e-12,
-        epoch=system.epoch,
-        stats={"kinetic": 1.98e35, "potential": -3.96e35, "total": -1.98e35, "virial": 1.0},
-        reset_simulation=lambda: None,
-        reset_view=lambda: None,
-        zoom_to=lambda i: None,
-    )
-    return v
+        for _ in range(3):  # later frames place the bottom-anchored panel
+            v.advance(3600.0)
+            v.render()
+        img = v.image()
+        assert img.size == (320, 180)
+        assert max(hi for _, hi in img.getextrema()) > 0  # something was drawn
 
 
 @pytest.mark.parametrize("distance", [12.0, 0.5, 1e-3, 1e-5])

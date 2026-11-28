@@ -33,10 +33,30 @@ class System:
     world: World
     names: list[str] = field(default_factory=list)
     radii: list[float] = field(default_factory=list)  # physical radius [m]
+    colors: list[tuple[float, float, float]] = field(default_factory=list)  # display RGB, 0-1
     epoch: str | None = None  # calendar date of world.time == 0 (UTC, ISO 8601)
 
 
 # GM [km³/s²] (JPL DE430 / satellite ephemerides) and mean radius [km]
+# Display colours (approximate true colour, brightened for a dark background)
+_COLORS = {
+    "Sun": (1.00, 0.80, 0.35),
+    "Mercury": (0.62, 0.60, 0.58),
+    "Venus": (0.93, 0.84, 0.62),
+    "Earth": (0.35, 0.58, 0.95),
+    "Moon": (0.72, 0.72, 0.74),
+    "Mars": (0.90, 0.45, 0.30),
+    "Jupiter": (0.85, 0.70, 0.52),
+    "Saturn": (0.92, 0.82, 0.55),
+    "Uranus": (0.55, 0.85, 0.88),
+    "Neptune": (0.35, 0.50, 0.95),
+    "Io": (0.95, 0.88, 0.45),
+    "Europa": (0.85, 0.80, 0.70),
+    "Ganymede": (0.65, 0.62, 0.58),
+    "Callisto": (0.55, 0.50, 0.45),
+    "Titan": (0.90, 0.70, 0.40),
+}
+
 _BODIES = {
     "Sun": (132712440041.9394, 695700.0),
     "Mercury": (22031.86855, 2439.4),
@@ -104,15 +124,18 @@ def solar_system(moons: bool = True) -> System:
     Positions in the J2000 ecliptic frame (x towards the vernal equinox, z towards the
     ecliptic north pole). Planet orbits are osculating two-body orbits around the Sun from
     the mean J2000 elements, good to a few thousand km to start with; the simulation then
-    adds the planets' mutual perturbations.
+    adds the planets' mutual perturbations. With ``moons=False`` Earth sits on the Earth-Moon
+    barycentre orbit (about 4,700 km from where Earth really is).
     """
     world = World()
     names: list[str] = []
     radii: list[float] = []
+    colors: list[tuple[float, float, float]] = []
 
     def add(name: str, pos, vel) -> int:
         names.append(name)
         radii.append(_BODIES[name][1] * _KM)
+        colors.append(_COLORS[name])
         return world.add_body(pos=tuple(pos), vel=tuple(vel), mass=_mass(name))
 
     zero = np.zeros(3)
@@ -153,4 +176,4 @@ def solar_system(moons: bool = True) -> System:
             add(name, p0 + r, v0 + v)
 
     world.move_to_center_of_mass()
-    return System(world=world, names=names, radii=radii, epoch=J2000_UTC)
+    return System(world=world, names=names, radii=radii, colors=colors, epoch=J2000_UTC)
