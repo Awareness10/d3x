@@ -47,6 +47,11 @@ class Window:
         self._keys_pressed: set[int] = set()
         self._ctrl_held = False
 
+        # Optional GUI overlay: gets the mouse first when the cursor is over one of its panels
+        # (needs wants_mouse(x, y), on_mouse_move(x, y), on_mouse_button(pressed, x, y)).
+        self.ui = None
+        self._ui_drag = False
+
         # Callbacks
         self._on_key: list = []
         self._on_resize: list = []
@@ -69,8 +74,10 @@ class Window:
         dx = x - self._mouse_pos[0]
         dy = y - self._mouse_pos[1]
         self._mouse_pos = (x, y)
+        if self.ui is not None:
+            self.ui.on_mouse_move(x, y)
 
-        if self.camera is None:
+        if self.camera is None or self._ui_drag:
             return
 
         left_down = self._mouse_pressed[glfw.MOUSE_BUTTON_LEFT]
@@ -80,7 +87,7 @@ class Window:
         # Middle drag or Right drag = pan
         if middle_down or right_down:
             self.camera.pan(dx, dy)
-        # Left = orbit (Shift+Left = pan alternative)
+        # Left = orbit (Ctrl+Left = pan alternative)
         elif left_down:
             if self._ctrl_held:
                 self.camera.pan(dx, dy)
@@ -88,6 +95,18 @@ class Window:
                 self.camera.orbit(dx, dy)
 
     def _mouse_button_callback(self, window, button: int, action: int, mods: int) -> None:
+        x, y = self._mouse_pos
+        # Presses over the overlay belong to it, and so does the matching release.
+        if button == glfw.MOUSE_BUTTON_LEFT and self.ui is not None:
+            if action == glfw.PRESS and self.ui.wants_mouse(x, y):
+                self._ui_drag = True
+                self.ui.on_mouse_button(True, x, y)
+                return
+            if action == glfw.RELEASE and self._ui_drag:
+                self._ui_drag = False
+                self.ui.on_mouse_button(False, x, y)
+                return
+
         was_pressed = self._mouse_pressed.get(button, False)
         if button in self._mouse_pressed:
             self._mouse_pressed[button] = action == glfw.PRESS
@@ -98,6 +117,8 @@ class Window:
                 callback(self._mouse_pos[0], self._mouse_pos[1], button)
 
     def _scroll_callback(self, window, xoffset: float, yoffset: float) -> None:
+        if self.ui is not None and self.ui.wants_mouse(*self._mouse_pos):
+            return
         if self.camera is not None:
             self.camera.zoom(yoffset)
 
@@ -145,6 +166,19 @@ class Window:
     @should_close.setter
     def should_close(self, value: bool) -> None:
         glfw.set_window_should_close(self.handle, value)
+
+    def window_size(self) -> tuple[int, int]:
+        """Size in window coordinates (the units of mouse positions)."""
+        return glfw.get_window_size(self.handle)
+
+    def pixel_ratio(self) -> float:
+        """Framebuffer pixels per window unit (2 on many HiDPI setups)."""
+        w, _ = self.window_size()
+        fb_w, _ = glfw.get_framebuffer_size(self.handle)
+        return fb_w / w if w else 1.0
+
+    def set_title(self, title: str) -> None:
+        glfw.set_window_title(self.handle, title)
 
     def poll_events(self) -> None:
         """Process pending events."""

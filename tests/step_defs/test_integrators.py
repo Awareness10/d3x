@@ -36,8 +36,8 @@ def test_dopri54_rejects_steps_exceeding_tolerance():
     pass
 
 
-@scenario("../features/integrators.feature", "Leapfrog requires pre-computed accelerations")
-def test_leapfrog_requires_precomputed_accelerations():
+@scenario("../features/integrators.feature", "Leapfrog reuses pre-computed accelerations")
+def test_leapfrog_reuses_precomputed_accelerations():
     pass
 
 
@@ -321,7 +321,7 @@ def leapfrog_ready_world(ctx):
     world.add_body(pos=(0.0, 0.0, 0.0), vel=(0.0, 0.0, 0.0), mass=M)
     world.add_body(pos=(r, 0.0, 0.0), vel=(0.0, v, 0.0), mass=1.0)
 
-    # Pre-compute accelerations (required for leapfrog)
+    # Pre-compute accelerations (leapfrog reuses them; it computes them itself when missing)
     d3x.compute_gravity(world)
 
     ctx["initial_px"] = world.px[1]

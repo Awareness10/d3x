@@ -33,7 +33,7 @@ Feature: Time Integration Methods
     Then tight tolerance should use more steps than loose tolerance
 
   # Leapfrog - Symplectic
-  Scenario: Leapfrog requires pre-computed accelerations
+  Scenario: Leapfrog reuses pre-computed accelerations
     Given a world with accelerations already computed
     When I take a leapfrog step
     Then positions and velocities should be updated

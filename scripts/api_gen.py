@@ -56,10 +56,10 @@ def generate_api() -> str:
     """Generate professional API documentation."""
     core = parse_stub(STUBS)
     exports = extract_all(core)
-    lines: list[str] = ["## API Reference\n"]
+    lines: list[str] = ["### Core (`d3x`, C++ via pybind11)\n"]
 
     # ---------- Imports ----------
-    lines += ["### Quick Start", "```python", "from d3x import ("]
+    lines += ["```python", "from d3x import ("]
     for name in exports:
         lines.append(f"    {name},")
     lines += [")", "```", ""]
@@ -68,7 +68,7 @@ def generate_api() -> str:
     for node in core.body:
         # 1. HANDLE CLASSES
         if isinstance(node, ast.ClassDef):
-            lines.append(f"## Class `{node.name}`")
+            lines.append(f"#### Class `{node.name}`")
             doc = ast.get_docstring(node)
             if doc:
                 lines.append(f"*{doc}*\n")
@@ -112,7 +112,7 @@ def generate_api() -> str:
                 args = [a.arg for a in node.args.args]
                 sig = f"({', '.join(args)})"
                 doc = ast.get_docstring(node) or "No description available."
-                lines.append(f"### `fn {node.name}{sig}`")
+                lines.append(f"#### `{node.name}{sig}`")
                 lines.append(f"{doc}\n")
 
     return "\n".join(lines)
@@ -144,7 +144,7 @@ def generate_constants() -> str:
             data.append((name, val, unit))
 
     # Build Markdown Table
-    lines = ["## Constants\n", "| Name | Value | Unit |", "|------|-------|------|"]
+    lines = ["| Name | Value | Unit |", "|------|-------|------|"]
     for name, val, unit in data:
         lines.append(f"| `{name}` | {val} | {unit} |")
 

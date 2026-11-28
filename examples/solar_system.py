@@ -1,70 +1,79 @@
 #!/usr/bin/env python3
-"""Inner solar system visualization example."""
+"""The Solar System at J2000 as an interactive physics sandbox.
+
+Sun, eight planets (real J2000 orbital elements) and the major moons (Moon, Io, Europa,
+Ganymede, Callisto, Titan). Pick a body under Bodies, press "Zoom to", then try "Add moon",
+scale its mass or give it a push, and watch the system respond.
+
+    uv run python examples/solar_system.py              # 1 week per second
+    uv run python examples/solar_system.py --speed 1x   # real time
+    uv run python examples/solar_system.py --no-moons --speed "1 yr/s"
+"""
 
 import argparse
 
 import d3x
-from d3x.viz import Viewer
+from d3x.systems import solar_system
+from d3x.viz import RATE_PRESETS, Viewer
 
-SPEED_PRESETS = {
-    "slow": (60, 24, ""),
-    "normal": (3600, 24, ""),
-    "fast": (7200, 24, ""),
-}
+RATES = dict(RATE_PRESETS)
 
 
 def parse_args():
-    parser = argparse.ArgumentParser(description="Inner solar system simulation")
+    parser = argparse.ArgumentParser(description="Solar System sandbox")
     parser.add_argument(
         "--speed",
         "-s",
-        choices=["slow", "normal", "fast"],
-        default="normal",
-        help="Simulation speed preset",
+        choices=list(RATES),
+        default="1 wk/s",
+        help="Simulated time per real second (default: 1 wk/s; '1x' is real time)",
     )
-    parser.add_argument("--dt", type=float, help="Custom timestep (seconds)")
-    parser.add_argument("--steps", type=int, help="Custom steps per frame")
+    parser.add_argument("--no-moons", action="store_true", help="Planets only")
+    parser.add_argument(
+        "--integrator",
+        choices=["dopri", "rk4", "leapfrog"],
+        default="dopri",
+        help="dopri: adaptive, accurate to --tol (default); rk4/leapfrog: fixed steps",
+    )
+    parser.add_argument("--tol", type=float, default=1e-9, help="Tolerance for dopri")
+    parser.add_argument(
+        "--dt", type=float, default=3600.0, help="Largest step for rk4/leapfrog [s]"
+    )
+    parser.add_argument("--no-collisions", action="store_true", help="Let bodies pass through")
     return parser.parse_args()
+
+
+def build_world() -> d3x.World:
+    """The world without a window (used by tests)."""
+    return solar_system().world
 
 
 def main():
     args = parse_args()
-    dt, steps_per_frame, desc = SPEED_PRESETS[args.speed]
-    if args.dt:
-        dt = args.dt
-    if args.steps:
-        steps_per_frame = args.steps
+    system = solar_system(moons=not args.no_moons)
 
-    world = d3x.World()
-
-    # Sun at origin
-    world.add_body(pos=(0, 0, 0), vel=(0, 0, 0), mass=d3x.constants.M_SUN)
-
-    # Planetary data: (name, semi-major axis [AU], orbital velocity [m/s], mass [kg])
-    planets = [
-        ("Mercury", 0.387, 47870, 3.285e23),
-        ("Venus", 0.723, 35020, 4.867e24),
-        ("Earth", 1.000, 29780, 5.972e24),
-        ("Mars", 1.524, 24070, 6.417e23),
-    ]
-
-    for _name, au, vel, mass in planets:
-        r = au * d3x.constants.AU
-        world.add_body(pos=(r, 0, 0), vel=(0, vel, 0), mass=mass)
-
-    print("D3X Inner Solar System")
-    print(f"Bodies: Sun + {len(planets)} planets")
-    print(f"Speed: {args.speed} - {desc}")
-    print()
-    print("Controls: Left-drag=orbit, Scroll=zoom, R=reset, Space=pause, ESC=exit")
+    print("D3X Solar System sandbox")
+    print(f"{system.world.count} bodies: {', '.join(system.names)}")
+    print(f"Start: {system.epoch} UTC (J2000), speed {args.speed}, integrator {args.integrator}")
     print()
 
-    with Viewer(world, title="Inner Solar System", trail_length=800, show_fps=True) as viewer:
+    viewer = Viewer(
+        system.world,
+        title="D3X Solar System",
+        names=system.names,
+        radii=system.radii,
+        epoch=system.epoch,
+        rate=RATES[args.speed],
+        integrator=args.integrator,
+        tol=args.tol,
+        fixed_dt=args.dt,
+        collisions=not args.no_collisions,
+        trail_length=800,
+    )
+    with viewer:
+        viewer.print_controls()
         while viewer.running:
-            if not viewer.paused:
-                for _ in range(steps_per_frame):
-                    d3x.step_rk4(world, dt)
-
+            viewer.advance()  # real time x the Speed setting; honours pause and single step
             viewer.update()
 
 

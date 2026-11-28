@@ -1,7 +1,18 @@
 """Arcball orbit camera for 3D visualization."""
 
-import glm
 import numpy as np
+
+try:  # PyGLM >= 2.8; plain `import glm` is deprecated there
+    from pyglm import glm
+except ImportError:  # older PyGLM
+    import glm
+
+
+# Lower limit set by float32 GPU precision: positions ~1 view unit from the origin carry
+# ~1e-7 rounding, fine down to ~1e-5 (a moon three Earth radii out is ~2e-5 at solar-system scale)
+MIN_DISTANCE = 1e-5
+MAX_DISTANCE = 1e4
+WORLD_UP = np.array([0.0, 0.0, 1.0])  # +Z up: the XY (orbital) plane is the floor
 
 
 class Camera:
@@ -35,8 +46,8 @@ class Camera:
         self.yaw = yaw
         self.pitch = pitch
         self.fov = fov
-        self.near = 0.01
-        self.far = 100000.0
+        self.near = 1e-3  # near plane as a fraction of the camera distance
+        self.far = 1e6  # far plane as a multiple of the camera distance
         self.aspect = 16.0 / 9.0
 
         # Smoothing targets
@@ -58,36 +69,25 @@ class Camera:
         # Multiplicative zoom for consistent feel at all scales
         factor = 1.0 - delta * 0.15
         self._target_distance *= factor
-        self._target_distance = np.clip(self._target_distance, 0.5, 1000.0)
+        # Wide range: from a moon's orbit (~1e-4 view units) to beyond the whole system
+        self._target_distance = np.clip(self._target_distance, MIN_DISTANCE, MAX_DISTANCE)
 
     def pan(self, dx: float, dy: float) -> None:
         """Pan target in view plane (middle mouse or ctrl+left drag)."""
         # Scale sensitivity with distance for consistent feel
         sensitivity = self.distance * 0.0015
-
-        # Calculate right vector in world space (perpendicular to view)
-        right = np.array([np.cos(self.yaw), 0.0, -np.sin(self.yaw)], dtype=np.float32)
-
-        # Up vector considers pitch for proper view-plane panning
-        forward = np.array(
-            [
-                -np.cos(self.pitch) * np.sin(self.yaw),
-                -np.sin(self.pitch),
-                -np.cos(self.pitch) * np.cos(self.yaw),
-            ],
-            dtype=np.float32,
-        )
+        forward = -self._direction()
+        right = np.cross(forward, WORLD_UP)
+        right /= np.linalg.norm(right)
         up = np.cross(right, forward)
-        up = up / np.linalg.norm(up)
-
-        self.target -= right * dx * sensitivity
-        self.target -= up * dy * sensitivity  # Natural: drag up = pan up
+        self.target -= (right * dx * sensitivity).astype(np.float32)
+        self.target += (up * dy * sensitivity).astype(np.float32)  # drag up = pan up
 
     def focus(self, position: np.ndarray, distance: float | None = None) -> None:
         """Move camera to focus on a point."""
         self.target = np.array(position, dtype=np.float32)
         if distance is not None:
-            self._target_distance = distance
+            self._target_distance = float(np.clip(distance, MIN_DISTANCE, MAX_DISTANCE))
 
     def reset(self) -> None:
         """Reset to default view."""
@@ -102,41 +102,40 @@ class Camera:
         self.yaw += (self._target_yaw - self.yaw) * self._smoothing
         self.pitch += (self._target_pitch - self.pitch) * self._smoothing
 
+    def _direction(self) -> np.ndarray:
+        """Unit vector from the target to the camera. Z is up: the XY plane (where orbits
+        lie, e.g. the ecliptic) is the floor, and pitch is the elevation above it."""
+        cp = np.cos(self.pitch)
+        return np.array(
+            [cp * np.sin(self.yaw), -cp * np.cos(self.yaw), np.sin(self.pitch)], dtype=np.float64
+        )
+
     @property
     def position(self) -> np.ndarray:
         """Camera position in world space."""
-        x = self.distance * np.cos(self.pitch) * np.sin(self.yaw)
-        y = self.distance * np.sin(self.pitch)
-        z = self.distance * np.cos(self.pitch) * np.cos(self.yaw)
-        return self.target + np.array([x, y, z], dtype=np.float32)
+        return self.target + (self.distance * self._direction()).astype(np.float32)
+
+    def _view(self, eye, target) -> "glm.mat4":
+        return glm.lookAt(glm.vec3(*eye), glm.vec3(*target), glm.vec3(*WORLD_UP))
 
     def view_matrix(self) -> np.ndarray:
-        """Compute view matrix."""
-        eye = self.position
-        target = glm.vec3(*self.target)
-        up = glm.vec3(0.0, 1.0, 0.0)
-        view = glm.lookAt(glm.vec3(*eye), target, up)
-        return np.array(view, dtype=np.float32)
+        """View matrix (row-major numpy: clip = M @ p)."""
+        return np.array(self._view(self.position, self.target), dtype=np.float32)
 
     def projection_matrix(self) -> np.ndarray:
         """Compute perspective projection matrix."""
-        proj = glm.perspective(glm.radians(self.fov), self.aspect, self.near, self.far)
+        proj = glm.perspective(glm.radians(self.fov), self.aspect, *self.clip_planes())
         return np.array(proj, dtype=np.float32)
 
+    def clip_planes(self) -> tuple[float, float]:
+        """Near/far planes that scale with the zoom, so close-ups of moons are not clipped."""
+        return max(self.distance * self.near, 1e-12), self.distance * self.far
+
     def view_projection_matrix(self) -> np.ndarray:
-        """Combined view-projection matrix."""
-        proj = glm.perspective(glm.radians(self.fov), self.aspect, self.near, self.far)
-        eye = self.position
-        view = glm.lookAt(glm.vec3(*eye), glm.vec3(*self.target), glm.vec3(0.0, 1.0, 0.0))
-        return np.array(proj * view, dtype=np.float32)
+        """Combined view-projection matrix (row-major numpy: clip = M @ p)."""
+        proj = glm.perspective(glm.radians(self.fov), self.aspect, *self.clip_planes())
+        return np.array(proj * self._view(self.position, self.target), dtype=np.float32)
 
     def rotation_matrix(self) -> np.ndarray:
         """Rotation-only view matrix (for orientation gizmo)."""
-        # Camera looks from position toward target - extract rotation only
-        eye = glm.vec3(
-            np.cos(self.pitch) * np.sin(self.yaw),
-            np.sin(self.pitch),
-            np.cos(self.pitch) * np.cos(self.yaw),
-        )
-        view = glm.lookAt(eye, glm.vec3(0.0, 0.0, 0.0), glm.vec3(0.0, 1.0, 0.0))
-        return np.array(view, dtype=np.float32)
+        return np.array(self._view(self._direction(), (0.0, 0.0, 0.0)), dtype=np.float32)

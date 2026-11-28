@@ -1,6 +1,6 @@
 [project]
 name = "d3x"
-version = "0.1.0"
+version = "0.2.0"
 description = "Data-oriented orbital mechanics simulation framework"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -10,9 +10,13 @@ dependencies = [
     "moderngl>=5.12.0",
     "glfw>=2.10.0",
     "PyGLM>=2.7",
+    "Pillow>=10.1",  # viewer overlay font atlas (ImageFont.load_default(size=...))
 ]
 
-[project.optional-dependencies]
+# Dev tools as a dependency group: `uv sync` and `uv run` always include it, so editing this
+# file never makes uv uninstall pytest/ruff (which an optional extra did).
+# pip >= 25.1: pip install -e . --group dev
+[dependency-groups]
 dev = [
     "matplotlib>=3.9",
     "pybind11-stubgen>=2.5",
@@ -27,6 +31,15 @@ dev = [
 [build-system]
 requires = ["scikit-build-core>=0.10", "pybind11>=2.13"]
 build-backend = "scikit_build_core.build"
+
+[tool.uv]
+# Rebuild the C++ extension whenever its sources change (uv otherwise reuses the old build)
+cache-keys = [
+    { file = "pyproject.toml" },
+    { file = "CMakeLists.txt" },
+    { file = "core/**/*.cpp" },
+    { file = "core/**/*.hpp" },
+]
 
 [tool.scikit-build]
 wheel.packages = ["src/d3x"]

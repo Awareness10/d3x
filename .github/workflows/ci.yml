@@ -32,8 +32,8 @@ jobs:
       - name: Install system dependencies
         run: sudo apt-get update && sudo apt-get install -y cmake build-essential
 
-      - name: Install project in dev mode
-        run: uv pip install --system -e ".[dev]"
+      - name: Install project and dev tools
+        run: uv sync --python ${{ matrix.python-version }}
 
       - name: Lint
         run: uv run ruff check src tests examples scripts
@@ -41,10 +41,22 @@ jobs:
       - name: Format
         run: uv run ruff format --check src tests examples scripts
 
+      - name: README in sync
+        run: uv run python scripts/sync_readme.py --check
+
       - name: Run tests
         run: uv run pytest
 
+      - name: C++ tests
+        run: |
+          cmake -S . -B build/cpp -DBUILD_TESTS=ON
+          cmake --build build/cpp --target d3x_tests
+          ./build/cpp/d3x_tests
+
       - name: Build wheel
+        # Portable wheel: no -march=native, so it runs on CPUs other than the CI runner's
+        env:
+          D3X_PORTABLE: "1"
         run: uv build
 
       - name: Upload wheel
