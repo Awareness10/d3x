@@ -9,11 +9,12 @@ from d3x.viz import Viewer
 
 MOON_DISTANCE = 384_400e3  # mean Earth-Moon distance [m]
 
-# Simulated seconds per rendered frame
+# Simulated seconds per real second (the Speed buttons change it live)
 SPEED_PRESETS = {
-    "slow": (120.0, "Educational pace - 1 orbit in ~5 min at 60 fps"),
-    "normal": (720.0, "Default - 1 orbit in ~1 min at 60 fps"),
-    "fast": (3000.0, "Fast forward - 1 orbit in ~13 s at 60 fps"),
+    "realtime": (1.0, "Real time - 1 orbit in 27 days"),
+    "slow": (7200.0, "2 h/s - 1 orbit in ~5 min"),
+    "normal": (43200.0, "12 h/s - 1 orbit in ~55 s"),
+    "fast": (180000.0, "~2 d/s - 1 orbit in ~13 s"),
 }
 
 
@@ -33,7 +34,7 @@ def parse_args():
         help="dopri: adaptive, accurate to --tol (default); rk4/leapfrog: fixed --dt",
     )
     parser.add_argument("--tol", type=float, default=1e-9, help="Tolerance for dopri")
-    parser.add_argument("--dt", type=float, default=60.0, help="Fixed step for rk4/leapfrog [s]")
+    parser.add_argument("--dt", type=float, default=60.0, help="Largest step for rk4/leapfrog [s]")
     return parser.parse_args()
 
 
@@ -49,29 +50,31 @@ def build_world() -> d3x.World:
 
 def main():
     args = parse_args()
-    seconds_per_frame, desc = SPEED_PRESETS[args.speed]
+    rate, desc = SPEED_PRESETS[args.speed]
     world = build_world()
     period = orbital_period(
         d3x.constants.G * (d3x.constants.M_EARTH + d3x.constants.M_MOON), MOON_DISTANCE
     )
 
     print("D3X Earth-Moon Simulation")
-    print(f"Speed: {args.speed} - {desc} ({seconds_per_frame:g} s per frame)")
+    print(f"Speed: {args.speed} - {desc}")
     print(f"Integrator: {args.integrator}  (orbital period {period / d3x.constants.DAY:.2f} days)")
     print()
 
-    dt_next = None
-    with Viewer(world, title="Earth-Moon System", show_fps=True) as viewer:
+    viewer = Viewer(
+        world,
+        title="Earth-Moon System",
+        names=["Earth", "Moon"],
+        radii=[6371e3, 1737.4e3],
+        rate=rate,
+        integrator=args.integrator,
+        tol=args.tol,
+        fixed_dt=args.dt,
+    )
+    with viewer:
         viewer.print_controls()
         while viewer.running:
-            if not viewer.paused:
-                frame_time = seconds_per_frame * viewer.time_scale  # [ and ] change time_scale
-                if args.integrator == "dopri":
-                    dt_next = d3x.integrate(world, frame_time, args.tol, dt_next).dt_next
-                else:
-                    step = d3x.step_rk4 if args.integrator == "rk4" else d3x.step_leapfrog
-                    step(world, args.dt, steps=max(1, round(frame_time / args.dt)))
-
+            viewer.advance()  # real time x the Speed setting; honours pause and single step
             viewer.update()
 
 
