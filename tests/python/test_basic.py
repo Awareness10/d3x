@@ -111,3 +111,11 @@ def test_dopri54_adaptive():
     assert len(step_sizes) > 1
     # Step sizes should vary
     assert max(step_sizes) != min(step_sizes)
+
+
+def test_version_comes_from_pyproject():
+    import tomllib
+    from pathlib import Path
+
+    pyproject = Path(__file__).parents[2] / "pyproject.toml"
+    assert d3x.__version__ == tomllib.loads(pyproject.read_text())["project"]["version"]

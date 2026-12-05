@@ -373,7 +373,7 @@ uv run python scripts/sync_readme.py             # regenerate the marked README 
 <!-- TESTS -->
 | Suite | Tests | What it covers |
 |-------|------:|----------------|
-| `tests/python/test_basic.py` | 7 | Basic functionality tests for d3x. |
+| `tests/python/test_basic.py` | 8 | Basic functionality tests for d3x. |
 | `tests/python/test_cli.py` | 5 | The `d3x` command (d3x.cli): arguments and the systems it builds, without a window. |
 | `tests/python/test_dopri_error_scaling.py` | 1 | Regression test: DOPRI54 error estimate must scale like dt^5, not dt. |
 | `tests/python/test_hohmann.py` | 3 | Hohmann transfer validation tests. |

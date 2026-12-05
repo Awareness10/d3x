@@ -1,5 +1,7 @@
 """D3X - Data-oriented orbital mechanics simulation framework."""
 
+from importlib.metadata import version as _version
+
 from d3x._core import (
     IntegrationStats,
     StepResult,
@@ -20,7 +22,8 @@ from d3x._core import (
 # Anything accepted where a Vec3 is expected (pybind11 converts 3-tuples implicitly)
 Vec3Like = Vec3 | tuple[float, float, float]
 
-__version__ = "0.2.0"
+# The version is set in one place, pyproject.toml; read it from the installed metadata.
+__version__ = _version("d3x")
 
 __all__ = [
     "Vec3",
