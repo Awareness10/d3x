@@ -280,3 +280,47 @@ TEST_CASE("compute_gravity into caller arrays matches Newton and leaves the worl
     CHECK(std::abs(fy) < 1e-14 * fmax);
     CHECK(std::abs(fz) < 1e-14 * fmax);
 }
+
+TEST_CASE("compute_gravity matches a long double reference for every tail length") {
+    // Covers the explicit AVX-512 kernel (8 <= n <= 1024 on AVX-512 builds) with every row
+    // tail length, and the portable kernel on either side of its range.
+    for (std::size_t n : {2, 7, 8, 9, 13, 15, 16, 17, 23, 100, 1025}) {
+        for (real soft : {0.0, 1.0e9}) {
+            World w;
+            w.softening = soft;
+            for (std::size_t i = 0; i < n; ++i) {
+                // Deterministic spread of positions and masses
+                const real t = static_cast<real>(i);
+                w.add_body({1e11 * std::sin(1.3 * t + 0.1), 1e11 * std::cos(2.1 * t),
+                            3e10 * std::sin(0.7 * t * t)},
+                           {0.0, 0.0, 0.0}, 1e24 * (1.0 + 0.5 * std::sin(3.7 * t)));
+            }
+            compute_gravity(w);
+            const long double eps2 = static_cast<long double>(soft) * soft;
+            real fx = 0.0, fy = 0.0, fz = 0.0, fscale = 0.0;
+            for (std::size_t i = 0; i < n; ++i) {
+                long double rx = 0, ry = 0, rz = 0, mag = 0;  // reference and sum of |terms|
+                for (std::size_t j = 0; j < n; ++j) {
+                    if (j == i) continue;
+                    const long double dx = (long double)w.px[j] - w.px[i];
+                    const long double dy = (long double)w.py[j] - w.py[i];
+                    const long double dz = (long double)w.pz[j] - w.pz[i];
+                    const long double d2 = dx*dx + dy*dy + dz*dz + eps2;
+                    const long double s = (long double)constants::G * w.mass[j] / (d2 * sqrtl(d2));
+                    rx += s * dx;  ry += s * dy;  rz += s * dz;
+                    mag += s * sqrtl(dx*dx + dy*dy + dz*dz);
+                }
+                const real tol = 1e-14 * static_cast<real>(mag);
+                CHECK(std::abs(w.ax[i] - static_cast<real>(rx)) <= tol);
+                CHECK(std::abs(w.ay[i] - static_cast<real>(ry)) <= tol);
+                CHECK(std::abs(w.az[i] - static_cast<real>(rz)) <= tol);
+                fx += w.mass[i] * w.ax[i];  fy += w.mass[i] * w.ay[i];  fz += w.mass[i] * w.az[i];
+                fscale += w.mass[i] * static_cast<real>(mag);
+            }
+            // Newton's third law: each pair's forces are equal and opposite
+            CHECK(std::abs(fx) <= 1e-14 * fscale);
+            CHECK(std::abs(fy) <= 1e-14 * fscale);
+            CHECK(std::abs(fz) <= 1e-14 * fscale);
+        }
+    }
+}

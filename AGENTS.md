@@ -58,7 +58,8 @@ python scripts/sync_readme.py --check   # README generated sections up to date (
 ```
 core/include/d3x/types.hpp        real typedef, constants (GM-primary), Vec3, StepResult, IntegrationStats
 core/include/d3x/world.hpp        World: SoA arrays, softening, accel_valid, energy/momentum/barycentre
-core/src/gravity.cpp              O(n²) pairwise kernel, Newton's 3rd law, `#pragma omp simd`
+core/src/gravity.cpp              O(n²) pairwise kernel, Newton's 3rd law, `#pragma omp simd`; explicit
+                                  AVX-512 path for 8-1024 bodies (test: every tail length)
 core/src/integrators.cpp          RK4, DOPRI54 (+ integrate driver, FSAL), leapfrog
 core/bindings/module.cpp          pybind11 bindings, zero-copy numpy views, GIL release
 src/d3x/__init__.py               public re-exports (keep __all__ in sync)
