@@ -13,4 +13,9 @@ void compute_gravity(World& w);
 // w.softening, because the integrators always use w.softening.
 void compute_gravity(World& w, real softening);
 
+// Same, but writes the accelerations [m/s²] to ax/ay/az (w.count elements each, not
+// overlapping the world's arrays) and leaves w untouched. The integrators use it to put each
+// stage's gravity straight into their scratch arrays instead of copying it out of w.
+void compute_gravity(const World& w, real softening, real* ax, real* ay, real* az);
+
 }  // namespace d3x

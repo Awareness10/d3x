@@ -382,7 +382,7 @@ uv run python scripts/sync_readme.py             # regenerate the marked README 
 | `tests/python/test_viz.py` | 15 | Visualization pieces that run without a window (headless EGL context; skipped without GL). |
 | `tests/python/test_world_state.py` | 18 | World bookkeeping: cached accelerations, multi-step calls, frames, softening, validation. |
 | `tests/features/*.feature` (pytest-bdd) | 25 | Behaviour specs in Gherkin |
-| `tests/cpp/` (doctest) | 12 | The C++ core without Python |
+| `tests/cpp/` (doctest) | 13 | The C++ core without Python |
 
 Counts are test functions; parametrized cases run several times each.
 <!-- /TESTS -->

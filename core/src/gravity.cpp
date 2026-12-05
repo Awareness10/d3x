@@ -14,24 +14,20 @@ void compute_gravity(World& w) {
     compute_gravity(w, w.softening);
 }
 
-void compute_gravity(World& w, real softening) {
-    const std::size_t n = w.count;
-    const real eps2 = softening * softening;
+namespace {
 
-    real* D3X_RESTRICT ax = w.ax.data();
-    real* D3X_RESTRICT ay = w.ay.data();
-    real* D3X_RESTRICT az = w.az.data();
-    const real* D3X_RESTRICT px = w.px.data();
-    const real* D3X_RESTRICT py = w.py.data();
-    const real* D3X_RESTRICT pz = w.pz.data();
-    const real* D3X_RESTRICT m = w.mass.data();
+void kernel(std::size_t n, real softening, const real* D3X_RESTRICT px,
+            const real* D3X_RESTRICT py, const real* D3X_RESTRICT pz,
+            const real* D3X_RESTRICT m, real* D3X_RESTRICT ax, real* D3X_RESTRICT ay,
+            real* D3X_RESTRICT az) {
+    const real eps2 = softening * softening;
 
     std::fill(ax, ax + n, 0.0);
     std::fill(ay, ay + n, 0.0);
     std::fill(az, az + n, 0.0);
 
     // Each pair once (Newton's 3rd law). The inner loop vectorises: every iteration writes
-    // a different j, and the i-terms are reductions. G is applied once at the end.
+    // a different j, and the i-terms are reductions. G is applied once per body.
     for (std::size_t i = 0; i < n; ++i) {
         const real pxi = px[i], pyi = py[i], pzi = pz[i], mi = m[i];
         real axi = 0.0, ayi = 0.0, azi = 0.0;
@@ -51,18 +47,26 @@ void compute_gravity(World& w, real softening) {
             ax[j] -= dx * si;  ay[j] -= dy * si;  az[j] -= dz * si;
         }
 
-        ax[i] += axi;
-        ay[i] += ayi;
-        az[i] += azi;
+        // Rows after this one only write j > i, so a[i] is complete: apply G now rather than
+        // in a separate pass. (A separate vectorised pass also re-reads a[] through masked
+        // loads right after the masked stores above, which defeats store forwarding and made
+        // tiny systems ~1.7x slower.)
+        ax[i] = (ax[i] + axi) * constants::G;
+        ay[i] = (ay[i] + ayi) * constants::G;
+        az[i] = (az[i] + azi) * constants::G;
     }
+}
 
-    for (std::size_t i = 0; i < n; ++i) {
-        ax[i] *= constants::G;
-        ay[i] *= constants::G;
-        az[i] *= constants::G;
-    }
+}  // namespace
 
+void compute_gravity(World& w, real softening) {
+    kernel(w.count, softening, w.px.data(), w.py.data(), w.pz.data(), w.mass.data(),
+           w.ax.data(), w.ay.data(), w.az.data());
     w.accel_valid = (softening == w.softening);
+}
+
+void compute_gravity(const World& w, real softening, real* ax, real* ay, real* az) {
+    kernel(w.count, softening, w.px.data(), w.py.data(), w.pz.data(), w.mass.data(), ax, ay, az);
 }
 
 }  // namespace d3x

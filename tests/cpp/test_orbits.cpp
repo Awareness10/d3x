@@ -5,6 +5,8 @@
 #include <d3x/integrators.hpp>
 #include <cmath>
 #include <stdexcept>
+#include <vector>
+#include <algorithm>
 
 using namespace d3x;
 
@@ -238,4 +240,43 @@ TEST_CASE("remove_body shifts later bodies down") {
     CHECK(w.mass[1] == 3.0);
     CHECK(w.ax.size() == 2);
     CHECK_THROWS_AS(w.remove_body(2), std::out_of_range);
+}
+
+TEST_CASE("compute_gravity into caller arrays matches Newton and leaves the world alone") {
+    World w;
+    w.add_body({0.0, 0.0, 0.0}, {0.0, 0.0, 0.0}, 5.0e24);
+    w.add_body({2.0e8, 0.0, 0.0}, {0.0, 0.0, 0.0}, 7.0e22);
+    w.add_body({0.0, -3.0e8, 1.0e8}, {0.0, 0.0, 0.0}, 1.0e20);
+    compute_gravity(w);
+    const std::vector<real> ax = w.ax;
+    w.ax.assign(w.count, 123.0);
+    w.accel_valid = false;
+
+    std::vector<real> ox(w.count), oy(w.count), oz(w.count);
+    compute_gravity(w, w.softening, ox.data(), oy.data(), oz.data());
+    CHECK(ox == ax);                       // same kernel, same bits
+    CHECK(w.ax[0] == 123.0);               // world untouched
+    CHECK_FALSE(w.accel_valid);
+
+    // Exact inverse-square law for body 1, which feels bodies 0 and 2.
+    real ex = 0.0, ey = 0.0, ez = 0.0;
+    for (std::size_t j : {std::size_t(0), std::size_t(2)}) {
+        const real dx = w.px[j] - w.px[1], dy = w.py[j] - w.py[1], dz = w.pz[j] - w.pz[1];
+        const real r = std::sqrt(dx*dx + dy*dy + dz*dz);
+        const real s = constants::G * w.mass[j] / (r * r * r);
+        ex += s * dx;  ey += s * dy;  ez += s * dz;
+    }
+    CHECK(ox[1] == doctest::Approx(ex).epsilon(1e-14));
+    CHECK(oy[1] == doctest::Approx(ey).epsilon(1e-14));
+    CHECK(oz[1] == doctest::Approx(ez).epsilon(1e-14));
+
+    // Newton's third law: total force sums to zero.
+    real fx = 0.0, fy = 0.0, fz = 0.0, fmax = 0.0;
+    for (std::size_t i = 0; i < w.count; ++i) {
+        fx += w.mass[i] * ox[i];  fy += w.mass[i] * oy[i];  fz += w.mass[i] * oz[i];
+        fmax = std::max(fmax, w.mass[i] * std::abs(ox[i]));
+    }
+    CHECK(std::abs(fx) < 1e-14 * fmax);
+    CHECK(std::abs(fy) < 1e-14 * fmax);
+    CHECK(std::abs(fz) < 1e-14 * fmax);
 }
