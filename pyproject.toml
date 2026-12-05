@@ -13,6 +13,9 @@ dependencies = [
     "Pillow>=10.1",  # viewer overlay font atlas (ImageFont.load_default(size=...))
 ]
 
+[project.scripts]
+d3x = "d3x.cli:main"
+
 # Dev tools as a dependency group: `uv sync` and `uv run` always include it, so editing this
 # file never makes uv uninstall pytest/ruff (which an optional extra did).
 # pip >= 25.1: pip install -e . --group dev

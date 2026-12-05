@@ -30,8 +30,8 @@ uv sync
 # Alternative (pip >= 25.1)
 pip install -e . --group dev
 
-# Run the visualization examples
-uv run python examples/solar_system.py
+# Open the Solar System sandbox (also: python -m d3x, or examples/solar_system.py)
+uv run d3x
 uv run python examples/earth_moon.py --integrator leapfrog
 ```"""
 

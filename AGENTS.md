@@ -65,6 +65,8 @@ src/d3x/__init__.py               public re-exports (keep __all__ in sync)
 src/d3x/_core/*.pyi               HAND-MAINTAINED type stubs; feed IDEs and README's API section
 src/d3x/orbits.py                 circular/Keplerian orbits, elements <-> state, Hill radius
 src/d3x/systems.py                ready-made systems (Solar System at J2000: names, radii, epoch)
+src/d3x/cli.py                    `d3x` command / python -m d3x: the sandbox launcher (main.py and
+                                  examples/solar_system.py call it)
 src/d3x/viz/                      Viewer: window, camera, renderer, trail ring buffer,
                                   controller.py (SimController: pause/step/speed/integrator,
                                   no GL), overlay.py (immediate-mode GUI), panels.py (layout)

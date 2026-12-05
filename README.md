@@ -53,8 +53,8 @@ uv sync
 # Alternative (pip >= 25.1)
 pip install -e . --group dev
 
-# Run the visualization examples
-uv run python examples/solar_system.py
+# Open the Solar System sandbox (also: python -m d3x, or examples/solar_system.py)
+uv run d3x
 uv run python examples/earth_moon.py --integrator leapfrog
 ```
 <!-- /INSTALL -->
@@ -102,8 +102,9 @@ world.move_to_center_of_mass()              # barycentre at rest: no drift
 ## The sandbox
 
 ```bash
-uv run python examples/solar_system.py              # 1 week per second
-uv run python examples/solar_system.py --speed 1x   # real time
+uv run d3x                                          # 1 week per second
+uv run d3x --speed 1x                               # real time
+uv run d3x --inner                                  # the Sun to Mars only
 uv run python examples/earth_moon.py                # just the Earth and Moon
 ```
 
@@ -348,7 +349,7 @@ Advance by `steps` fixed steps of dt seconds with 4th-order Runge-Kutta
 core/include/d3x/   types.hpp (constants, Vec3), world.hpp, gravity.hpp, integrators.hpp
 core/src/           world.cpp, gravity.cpp (vectorised O(n²) kernel), integrators.cpp
 core/bindings/      module.cpp: pybind11, zero-copy numpy views, GIL released in long calls
-src/d3x/            orbits.py, systems.py, _core/*.pyi (type stubs)
+src/d3x/            orbits.py, systems.py, cli.py (`d3x` command), _core/*.pyi (type stubs)
 src/d3x/viz/        viewer, camera, renderer, overlay (GUI), panels, controller (sandbox logic)
 examples/           solar_system.py, earth_moon.py
 scripts/            bench.py, screenshot.py, sync_readme.py
@@ -373,6 +374,7 @@ uv run python scripts/sync_readme.py             # regenerate the marked README 
 | Suite | Tests | What it covers |
 |-------|------:|----------------|
 | `tests/python/test_basic.py` | 7 | Basic functionality tests for d3x. |
+| `tests/python/test_cli.py` | 5 | The `d3x` command (d3x.cli): arguments and the systems it builds, without a window. |
 | `tests/python/test_dopri_error_scaling.py` | 1 | Regression test: DOPRI54 error estimate must scale like dt^5, not dt. |
 | `tests/python/test_hohmann.py` | 3 | Hohmann transfer validation tests. |
 | `tests/python/test_integrate.py` | 16 | Adaptive integration: integrate(), the DOPRI54 error norm, and step bookkeeping. |
